@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hapiy/hapiy/internal/chatdocs"
 	"github.com/hapiy/hapiy/internal/chatproto"
 	hapiymcp "github.com/hapiy/hapiy/internal/mcp"
 	"github.com/hapiy/hapiy/internal/model"
@@ -517,6 +518,128 @@ func pushChatUIAction(user, threadID string, action chatUIAction) {
 	})
 }
 
+// chatDocInstruction introduces the help document that rides with every turn.
+// The wording is deliberately strict about the document's edge: a console that
+// invents features is worse than one that says it is unsure.
+func chatDocInstruction(lang string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en") {
+		return "Below is the full help document of hapiy. Answer questions about what hapiy can do, " +
+			"how a feature works or what a term means from this document, not from memory; " +
+			"if the document does not cover something, say so instead of inventing it, and point the user to the Help page."
+	}
+	return "下面是 hapiy 的帮助文档全文。凡是「hapiy 能做什么」「某个功能怎么用」「某个词指什么」这类问题，" +
+		"以本文档为准，不要凭印象回答；文档没有写到的内容不要编，直接说明不确定，或者建议用户看「帮助」页。"
+}
+
+// chatStep is one tool call of a turn, as the transcript draws it: a label and
+// duration for the row, the raw arguments and the tool output behind it.
+type chatStep struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Title      string `json:"title,omitempty"`
+	Detail     string `json:"detail,omitempty"`
+	Status     string `json:"status"`
+	DurationMS int64  `json:"duration_ms"`
+	Arguments  string `json:"arguments,omitempty"`
+	Result     string `json:"result,omitempty"`
+}
+
+// pushChatStep publishes one tool call while the turn is still running, so the
+// row appears as the call starts and gets its duration when it returns. The
+// same step is stored with the reply, so a reopened thread shows it too.
+func pushChatStep(user, threadID string, step chatStep) {
+	dashboardEventsHub.publish("chat_step", map[string]any{
+		"thread_id": threadID,
+		"user":      user,
+		"step":      step,
+	})
+}
+
+// chatStepTitle turns a tool description into a row label: the first clause,
+// cut short enough to sit beside a duration.
+func chatStepTitle(description string) string {
+	trimmed := strings.TrimSpace(description)
+	for _, sep := range []string{"。", "：", "，", "；", "（", "("} {
+		trimmed = strings.SplitN(trimmed, sep, 2)[0]
+	}
+	runes := []rune(strings.TrimSpace(trimmed))
+	if len(runes) > 16 {
+		return string(runes[:16]) + "…"
+	}
+	return string(runes)
+}
+
+// chatStepDetail digests a call's arguments into one line: scalars only, the
+// console's own request_id dropped, long values clipped.
+func chatStepDetail(arguments map[string]any) string {
+	parts := make([]string, 0, len(arguments))
+	for key, value := range arguments {
+		if key == "request_id" {
+			continue
+		}
+		var text string
+		switch typed := value.(type) {
+		case string:
+			text = typed
+		case bool:
+			text = strconv.FormatBool(typed)
+		case float64:
+			text = strconv.FormatFloat(typed, 'f', -1, 64)
+		default:
+			continue
+		}
+		if strings.TrimSpace(text) == "" {
+			continue
+		}
+		runes := []rune(text)
+		if len(runes) > 40 {
+			text = string(runes[:40]) + "…"
+		}
+		parts = append(parts, key+"="+text)
+	}
+	sort.Strings(parts)
+	joined := strings.Join(parts, " ")
+	runes := []rune(joined)
+	if len(runes) > 120 {
+		return string(runes[:120]) + "…"
+	}
+	return joined
+}
+
+// chatStepOneLine collapses a multi-line text into one row-sized line: the
+// first non-empty line, whitespace squeezed, cut to a preview.
+func chatStepOneLine(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.Join(strings.Fields(strings.TrimSpace(line)), " ")
+		if trimmed == "" {
+			continue
+		}
+		runes := []rune(trimmed)
+		if len(runes) > 120 {
+			return string(runes[:120]) + "…"
+		}
+		return trimmed
+	}
+	return ""
+}
+
+// chatStepArguments re-encodes a call's arguments without the internal
+// request_id, so an expanded row shows what the model actually asked for.
+func chatStepArguments(arguments map[string]any) string {
+	display := make(map[string]any, len(arguments))
+	for key, value := range arguments {
+		if key == "request_id" {
+			continue
+		}
+		display[key] = value
+	}
+	encoded, err := json.Marshal(display)
+	if err != nil || string(encoded) == "{}" {
+		return ""
+	}
+	return truncateChatToolResult(string(encoded), 2000)
+}
+
 // chatDirectInput is the picker's manual channel: one provider (for the label
 // and price lookup) plus an editable base URL, endpoint path, key and model.
 // Nothing here is read from the topology; the turn talks to exactly this
@@ -595,6 +718,9 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 			// ReasoningEffort is the per-turn thinking level; empty keeps the
 			// provider/model default.
 			ReasoningEffort string `json:"reasoning_effort"`
+			// Lang is the console's language, which picks the help document
+			// the assistant answers from ("en*" gets the English copy).
+			Lang string `json:"lang"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -653,6 +779,12 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 			systemLines = append(systemLines,
 				"当前处于「聊天模式」：这是只读模式，只能查询和回答，不能新建、修改、删除、启停或恢复任何配置；"+
 					"不要调用任何写工具，也不要声称已经完成改动。用户要求改动时，说明需要切换到「执行模式」后再操作。")
+		}
+		// The console's help document travels with every turn: it is the same
+		// text the Help page renders, so capability and how-to answers come
+		// from the manual instead of from the model's guesses.
+		if doc := chatdocs.Text(req.Lang); doc != "" {
+			systemLines = append(systemLines, chatDocInstruction(req.Lang), doc)
 		}
 		if page := strings.TrimSpace(req.PageContext); page != "" {
 			systemLines = append([]string{"用户当前在控制台页面 " + page + "。"}, systemLines...)
@@ -746,6 +878,9 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 			return
 		}
 		tools := make([]chatproto.Tool, 0, len(listed))
+		// toolTitles maps an exposed tool name to a row label, so a step can
+		// say "列出网关里的供应商" instead of "list_providers".
+		toolTitles := make(map[string]string, len(listed))
 		for _, tool := range listed {
 			schema, marshalErr := json.Marshal(tool.InputSchema)
 			if marshalErr != nil {
@@ -767,9 +902,11 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 					Description: tool.Description + "（由控制台界面按用户操作路径执行，完成后返回结果）",
 					Schema:      chatUIToolSchema(tool.Name, schema),
 				})
+				toolTitles["ui_"+tool.Name] = tool.Description
 				continue
 			}
 			tools = append(tools, chatproto.Tool{Name: tool.Name, Description: tool.Description, Schema: schema})
+			toolTitles[tool.Name] = tool.Description
 		}
 		if !readOnly {
 			tools = append(tools, chatproto.Tool{
@@ -782,8 +919,11 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 				Description: "在控制台打开“新建供应商”弹窗并预填给定字段，由用户确认后保存。供应商还不存在、需要新建时用它；不要声称已经保存。",
 				Schema:      json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"新供应商名称，必填；其余字段留空由用户填写"}},"required":["name"]}`),
 			})
+			toolTitles["ui_open_provider_dialog"] = "在控制台右侧打开供应商编辑弹窗并定位到该供应商，由用户确认后保存。"
+			toolTitles["ui_create_provider_dialog"] = "在控制台打开“新建供应商”弹窗并预填给定字段，由用户确认后保存。"
 		}
 
+		steps := make([]chatStep, 0)
 		uiActions := make([]chatUIAction, 0)
 		actionSeq := 0
 		nextAction := func(actionType string, payload map[string]any) chatUIAction {
@@ -802,6 +942,7 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 				result      chatproto.Result
 				completeErr error
 			)
+			upstreamStarted := time.Now()
 			if direct != nil {
 				result, completeErr = chatproto.Complete(ctx, chatproto.Request{
 					Endpoint:        endpoint,
@@ -837,6 +978,20 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 			usage.PromptTokens += result.PromptTokens
 			usage.CompletionTokens += result.CompletionTokens
 			usage.TotalTokens += result.TotalTokens
+			// The model's thinking travels as its own row, ahead of the calls
+			// it explains. Providers that return no reasoning simply add none.
+			if reasoning := strings.TrimSpace(result.Reasoning); reasoning != "" {
+				thinkingStep := chatStep{
+					ID:         fmt.Sprintf("think-%d", step),
+					Name:       "thinking",
+					Status:     "ok",
+					DurationMS: time.Since(upstreamStarted).Milliseconds(),
+					Detail:     chatStepOneLine(reasoning),
+					Result:     truncateChatToolResult(reasoning, 4000),
+				}
+				steps = append(steps, thinkingStep)
+				pushChatStep(user, thread.ID, thinkingStep)
+			}
 			if len(result.ToolCalls) == 0 {
 				reply = result.Text
 				break
@@ -851,6 +1006,21 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 				if strings.TrimSpace(call.Arguments) != "" {
 					_ = json.Unmarshal([]byte(call.Arguments), &arguments)
 				}
+				// The row goes out before the call runs, so the console shows
+				// the step while it is still working; the same entry is
+				// published again with its outcome and duration.
+				step := chatStep{
+					ID:        call.ID,
+					Name:      call.Name,
+					Title:     chatStepTitle(toolTitles[call.Name]),
+					Detail:    chatStepDetail(arguments),
+					Status:    "running",
+					Arguments: chatStepArguments(arguments),
+				}
+				stepStarted := time.Now()
+				steps = append(steps, step)
+				stepIndex := len(steps) - 1
+				pushChatStep(user, thread.ID, step)
 				var payload string
 				if readOnly && !chatReadOnlyTools[call.Name] {
 					// Safety net: chat mode never runs a write, even if the
@@ -898,6 +1068,14 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 				}
 				payload = truncateChatToolResult(payload, chatToolResultMaxBytes)
 				toolBytes += len(payload)
+				step.Status = "ok"
+				if strings.HasPrefix(strings.TrimSpace(payload), `{"error"`) {
+					step.Status = "error"
+				}
+				step.DurationMS = time.Since(stepStarted).Milliseconds()
+				step.Result = truncateChatToolResult(payload, 1200)
+				steps[stepIndex] = step
+				pushChatStep(user, thread.ID, step)
 				messages = append(messages, chatproto.Message{
 					Role:       "tool",
 					ToolCallID: call.ID,
@@ -962,6 +1140,11 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 			Role:     "assistant",
 			Content:  reply,
 			Model:    modelName,
+		}
+		if len(steps) > 0 {
+			if encoded, encodeErr := json.Marshal(steps); encodeErr == nil {
+				assistantMessage.Steps = string(encoded)
+			}
 		}
 		if provider != nil {
 			assistantMessage.ProviderID = provider.ID

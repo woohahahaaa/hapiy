@@ -2,9 +2,12 @@ package common
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/hapiy/hapiy/internal/sysmem"
 )
 
 // Metrics provides lock-free performance metrics collection.
@@ -411,6 +414,14 @@ type Snapshot struct {
 	AvgLatencyMs    int64            `json:"avg_latency_ms"`
 	TotalTokens     int64            `json:"total_tokens"`
 	Models          map[string]int64 `json:"models"`
+	// Memory figures exist to make a future "why did it get slow / why is it
+	// rejecting requests" answerable from /metrics instead of guesswork.
+	HeapInuseBytes   uint64 `json:"heap_inuse_bytes"`
+	HeapAllocBytes   uint64 `json:"heap_alloc_bytes"`
+	SysBytes         uint64 `json:"sys_bytes"`
+	Goroutines       int    `json:"goroutines"`
+	TotalMemoryBytes uint64 `json:"total_memory_bytes"`
+	MemoryPercent    int    `json:"memory_percent"`
 }
 
 func (m *Metrics) Snapshot() Snapshot {
@@ -426,15 +437,25 @@ func (m *Metrics) Snapshot() Snapshot {
 		return true
 	})
 
+	var memStats runtime.MemStats
+	runtime.ReadMemStats(&memStats)
+	totalMemory := sysmem.Total()
+
 	return Snapshot{
-		UptimeSeconds:   int64(time.Since(m.startTime).Seconds()),
-		RequestsTotal:   total,
-		RequestsSuccess: m.requestsSuccess.Load(),
-		RequestsFailed:  m.requestsFailed.Load(),
-		ActiveRequests:  m.activeRequests.Load(),
-		QueuedRequests:  m.queuedRequests.Load(),
-		AvgLatencyMs:    avg,
-		TotalTokens:     m.totalTokens.Load(),
-		Models:          models,
+		UptimeSeconds:    int64(time.Since(m.startTime).Seconds()),
+		RequestsTotal:    total,
+		RequestsSuccess:  m.requestsSuccess.Load(),
+		RequestsFailed:   m.requestsFailed.Load(),
+		ActiveRequests:   m.activeRequests.Load(),
+		QueuedRequests:   m.queuedRequests.Load(),
+		AvgLatencyMs:     avg,
+		TotalTokens:      m.totalTokens.Load(),
+		Models:           models,
+		HeapInuseBytes:   memStats.HeapInuse,
+		HeapAllocBytes:   memStats.HeapAlloc,
+		SysBytes:         memStats.Sys,
+		Goroutines:       runtime.NumGoroutine(),
+		TotalMemoryBytes: totalMemory,
+		MemoryPercent:    sysmem.PercentOf(memStats.HeapInuse, totalMemory),
 	}
 }

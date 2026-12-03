@@ -191,7 +191,11 @@ export type UsageLog = {
   readonly responseRewriteMs: number
   readonly streamRewriteMs: number
   readonly queueWaitMs: number
-  readonly status: 'success' | 'failed' | ''
+  readonly status: 'success' | 'failed' | 'interrupted' | ''
+  // outcome names the specific end of an interrupted row: 'client_disconnected'
+  // (the caller closed the stream early) or 'killed' (掐断 from the monitor).
+  // Empty on success/failed and event rows.
+  readonly outcome: '' | 'client_disconnected' | 'killed'
   readonly errorMessage: string
   // errorOrigin distinguishes a gateway-side failure from an upstream one on
   // failed rows: 'local' | 'upstream'. Empty on success rows and on rows
@@ -231,7 +235,7 @@ export type LogTypeFilter = '' | 'request' | 'channel_disabled' | 'channel_recov
 // Status filter values the usage table's dropdown sends. Failures are split by
 // origin (upstream vs. gateway side) — the backend maps the two "failed_*"
 // values to status = failed plus error_origin.
-export type LogStatusFilter = 'all' | 'success' | 'failed_upstream' | 'failed_local'
+export type LogStatusFilter = 'all' | 'success' | 'interrupted' | 'failed_upstream' | 'failed_local'
 
 // Sentinel passed to the logs/capture list+clear APIs for the "未标注来源"
 // filter option (rows whose source is empty). Backend maps it to source = ''.
@@ -249,6 +253,10 @@ export type LogStats = {
   readonly totalRequests: number
   readonly successCount: number
   readonly failedCount: number
+  // interruptedCount covers rows that ended between success and failure
+  // (client disconnected / killed): counted in totalRequests but excluded
+  // from both verdict buckets.
+  readonly interruptedCount: number
   readonly totalTokens: number
   readonly averageLatency: number
   readonly totalCost: number
@@ -491,7 +499,65 @@ export type ChatMessageRecord = {
   readonly providerId: string
   readonly providerName: string
   readonly error: string
+  /** The turn's tool-call trace as a JSON array; empty when it answered directly. */
+  readonly steps: string
   readonly createdAt: string
+}
+
+// ChatStep is one tool call of a turn, in the shape the transcript's step rows
+// use: the label, status and duration on the row, the arguments and output
+// behind it.
+export type ChatStep = {
+  readonly id: string
+  readonly name: string
+  readonly title: string
+  readonly detail: string
+  readonly status: 'running' | 'ok' | 'error'
+  readonly durationMs: number
+  readonly arguments: string
+  readonly result: string
+}
+
+// parseChatStep drops a malformed entry rather than failing the turn: the row
+// is cosmetic, the reply is not.
+export function parseChatStep(value: unknown): ChatStep | null {
+  if (!isRecord(value)) return null
+  const name = typeof value.name === 'string' ? value.name : ''
+  if (name === '') return null
+  const status = value.status === 'error' ? 'error' : value.status === 'running' ? 'running' : 'ok'
+  return {
+    id: typeof value.id === 'string' && value.id !== '' ? value.id : name,
+    name,
+    title: typeof value.title === 'string' ? value.title : '',
+    detail: typeof value.detail === 'string' ? value.detail : '',
+    status,
+    durationMs: readNumber(value.duration_ms, 'chat.step.durationMs', 0),
+    arguments: typeof value.arguments === 'string' ? value.arguments : '',
+    result: typeof value.result === 'string' ? value.result : '',
+  }
+}
+
+// parseChatSteps reads the stored trace of a message (a JSON array string).
+export function parseChatSteps(raw: string): readonly ChatStep[] {
+  if (raw.trim() === '') return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw) as unknown
+  } catch {
+    return []
+  }
+  if (!Array.isArray(parsed)) return []
+  return parsed.map(parseChatStep).filter((step): step is ChatStep => step !== null)
+}
+
+// upsertChatStep folds a live step into the trace: the backend publishes the
+// same id when the call starts and again with its outcome.
+export function upsertChatStep(steps: readonly ChatStep[], step: ChatStep): readonly ChatStep[] {
+  const index = steps.findIndex((item) => item.id === step.id)
+  if (index < 0) return [...steps, step]
+  const next = steps.slice()
+  next[index] = step
+  return next
 }
 
 // ChatUIAction is one console action the agent asked for (open a dialog,
@@ -1330,6 +1396,7 @@ function parseChatMessage(value: unknown): ChatMessageRecord {
     providerId: readString(value.provider_id, 'chat.message.providerId'),
     providerName: readString(value.provider_name, 'chat.message.providerName'),
     error: readString(value.error, 'chat.message.error'),
+    steps: typeof value.steps === 'string' ? value.steps : '',
     createdAt: readString(value.created_at, 'chat.message.createdAt'),
   }
 }
@@ -1668,7 +1735,7 @@ function parseLog(value: unknown): UsageLog {
     throw new DashboardApiError(i18n.t('api:invalidField', { field: tField('log') }), null)
   }
   const status = readString(value.status, 'log.status')
-  if (status !== 'success' && status !== 'failed' && status !== '') {
+  if (status !== 'success' && status !== 'failed' && status !== 'interrupted' && status !== '') {
     throw new DashboardApiError(i18n.t('api:invalidEnum', { what: tField('logStatus'), value: status }), null)
   }
   return {
@@ -1695,6 +1762,7 @@ function parseLog(value: unknown): UsageLog {
     streamRewriteMs: parseStageMs(value.stream_rewrite_ms),
     queueWaitMs: parseStageMs(value.queue_wait_ms),
     status,
+    outcome: value.outcome === 'client_disconnected' || value.outcome === 'killed' ? value.outcome : '',
     errorMessage: readString(value.error_message, 'log.error_message'),
     errorOrigin: value.error_origin === 'local' || value.error_origin === 'upstream' ? value.error_origin : '',
     eventDetail: readString(value.event_detail ?? '', 'log.event_detail'),
@@ -1873,6 +1941,7 @@ function parseLogStats(value: unknown): LogStats {
     totalRequests: readNumber(value.total_requests, 'stat.total_requests'),
     successCount: readNumber(value.success_count, 'stat.success_count'),
     failedCount: readNumber(value.failed_count, 'stat.failed_count'),
+    interruptedCount: readNumber(value.interrupted_count, 'stat.interrupted_count', 0),
     totalTokens: readNumber(value.total_tokens, 'stat.total_tokens'),
     averageLatency: readNumber(value.average_latency, 'stat.average_latency'),
     totalCost: readNumber(value.total_cost, 'stat.total_cost'),
@@ -2799,6 +2868,51 @@ function parseUpdateStatus(value: unknown): UpdateStatus {
   }
 }
 
+// 运行状态：超载保护与进程内存。overload 由后端 middleware 提供，reason 是
+// 触发原因（too_many_active_requests / memory_threshold_exceeded）。
+export type OverloadStatus = {
+  readonly enabled: boolean
+  readonly overloaded: boolean
+  readonly reason: string
+  readonly memoryPercent: number
+  readonly memoryThreshold: number
+  readonly heapInuseBytes: number
+  readonly totalMemoryBytes: number
+  readonly activeRequests: number
+  readonly maxActiveRequests: number
+}
+
+export type SystemStatus = {
+  readonly overload: OverloadStatus
+  readonly memoryLimitBytes: number
+  readonly version: string
+  readonly uptimeSeconds: number
+}
+
+function parseSystemStatus(value: unknown): SystemStatus {
+  const rec = isRecord(value) ? value : {}
+  const overloadRec = isRecord(rec.overload) ? rec.overload : {}
+  const num = (k: string): number => (typeof rec[k] === 'number' && Number.isFinite(rec[k]) ? (rec[k] as number) : 0)
+  const overloadNum = (k: string): number =>
+    typeof overloadRec[k] === 'number' && Number.isFinite(overloadRec[k]) ? (overloadRec[k] as number) : 0
+  return {
+    overload: {
+      enabled: overloadRec.enabled === true,
+      overloaded: overloadRec.overloaded === true,
+      reason: typeof overloadRec.reason === 'string' ? overloadRec.reason : '',
+      memoryPercent: overloadNum('memory_percent'),
+      memoryThreshold: overloadNum('memory_threshold'),
+      heapInuseBytes: overloadNum('heap_inuse_bytes'),
+      totalMemoryBytes: overloadNum('total_memory_bytes'),
+      activeRequests: overloadNum('active_requests'),
+      maxActiveRequests: overloadNum('max_active_requests'),
+    },
+    memoryLimitBytes: num('memory_limit_bytes'),
+    version: typeof rec.version === 'string' ? rec.version : '',
+    uptimeSeconds: num('uptime_seconds'),
+  }
+}
+
 // 接管Agent 记录（配置文件可能在 SSH 远端）的读写走 requestAgentFile*：
 // 与其余 dashboard 调用同样的解析与错误处理，只是把超时放宽到
 // AGENT_FILE_TIMEOUT_MS（见上面的说明）。
@@ -3315,6 +3429,8 @@ async deleteRule(type: RuleType, id: string): Promise<void> {
       mode?: ChatSendMode
       /** '' or omitted keeps the provider default thinking level. */
       reasoningEffort?: ChatReasoningEffort
+      /** Console language, which picks the help document the agent answers from. */
+      lang?: string
     },
   ): Promise<ChatThreadResult> {
     return parseChatThreadResult(await request(`/chat/threads/${id}/messages`, {
@@ -3326,6 +3442,7 @@ async deleteRule(type: RuleType, id: string): Promise<void> {
         page_context: input.pageContext ?? '',
         mode: input.mode === 'chat' ? 'chat' : '',
         reasoning_effort: input.reasoningEffort ?? '',
+        lang: input.lang ?? '',
       }),
     }, CHAT_TIMEOUT_MS))
   },
@@ -3972,6 +4089,19 @@ async deleteRule(type: RuleType, id: string): Promise<void> {
   },
   async applyUpdate(): Promise<{ readonly ok: boolean; readonly message: string }> {
     const data = await request('/update/apply', { method: 'POST' })
+    const rec = isRecord(data) ? data : {}
+    return {
+      ok: rec.ok === true,
+      message: typeof rec.message === 'string' ? rec.message : '',
+    }
+  },
+
+  // ── 运行状态（内存保护）──
+  async getSystemStatus(): Promise<SystemStatus> {
+    return parseSystemStatus(await request('/system/status'))
+  },
+  async restartSystem(): Promise<{ readonly ok: boolean; readonly message: string }> {
+    const data = await request('/system/restart', { method: 'POST' })
     const rec = isRecord(data) ? data : {}
     return {
       ok: rec.ok === true,

@@ -136,6 +136,7 @@ type Request struct {
 type Result struct {
 	Text             string
 	ToolCalls        []ToolCall
+	Reasoning        string
 	PromptTokens     int
 	CompletionTokens int
 	TotalTokens      int
@@ -316,6 +317,7 @@ func resultFromResponse(resp *schemas.BifrostChatResponse) Result {
 	}
 	message := choice.ChatNonStreamResponseChoice.Message
 	result.Text = chatMessageText(message)
+	result.Reasoning = chatMessageReasoning(message)
 	if message.ChatAssistantMessage == nil {
 		return result
 	}
@@ -335,6 +337,32 @@ func resultFromResponse(resp *schemas.BifrostChatResponse) Result {
 		})
 	}
 	return result
+}
+
+// chatMessageReasoning collects the model's thinking for one upstream call.
+// Providers spell it reasoning_content, reasoning or reasoning_details;
+// Bifrost normalises all of them into these two fields.
+func chatMessageReasoning(message *schemas.ChatMessage) string {
+	if message.ChatAssistantMessage == nil {
+		return ""
+	}
+	assistant := message.ChatAssistantMessage
+	if assistant.Reasoning != nil && strings.TrimSpace(*assistant.Reasoning) != "" {
+		return *assistant.Reasoning
+	}
+	var builder strings.Builder
+	for _, detail := range assistant.ReasoningDetails {
+		if detail.Text != nil && strings.TrimSpace(*detail.Text) != "" {
+			builder.WriteString(*detail.Text)
+			builder.WriteString("\n")
+			continue
+		}
+		if detail.Summary != nil && strings.TrimSpace(*detail.Summary) != "" {
+			builder.WriteString(*detail.Summary)
+			builder.WriteString("\n")
+		}
+	}
+	return strings.TrimSpace(builder.String())
 }
 
 func chatMessageText(message *schemas.ChatMessage) string {

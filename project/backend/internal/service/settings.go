@@ -17,6 +17,10 @@ var defaultSettings = map[string]string{
 	"backup_modules":                     defaultBackupModulesJSON,
 	"backup_frequency":                   BackupFrequencyWeekly,
 	"backup_path":                        DefaultBackupPath,
+	// Overload guard (relay routes only): switch and memory threshold in
+	// percent of physical memory. Read by middleware.LoadOverloadConfig.
+	"overload_enabled":        "true",
+	"overload_memory_percent": "90",
 }
 
 // GetSetting returns the value for a system setting key.

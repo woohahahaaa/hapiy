@@ -32,12 +32,13 @@ func TestLogStats_windowedAggregation(t *testing.T) {
 		{TotalRequests: 1, SuccessCount: 1, TotalTokens: 30, TotalCost: 0.5, TotalUseTimeMs: 100, CreatedAt: base.Add(-24 * time.Hour)},
 		{TotalRequests: 1, SuccessCount: 1, TotalTokens: 3, TotalCost: 0.1, TotalUseTimeMs: 50, CreatedAt: base.Add(-2 * time.Hour)},
 		{TotalRequests: 1, FailedCount: 1, CreatedAt: base.Add(-1 * time.Hour)},
+		{TotalRequests: 1, InterruptedCount: 1, CreatedAt: base.Add(-30 * time.Minute)},
 	}
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatalf("create usage stats: %v", err)
 	}
-	// Lifetime counter would see both successes plus the failed request.
-	if err := db.Create(&model.UsageCounter{ID: 1, TotalRequests: 3, SuccessCount: 2, FailedCount: 1, TotalTokens: 33, TotalCost: 0.6, TotalUseTimeMs: 150}).Error; err != nil {
+	// Lifetime counter would see both successes plus the failed and interrupted requests.
+	if err := db.Create(&model.UsageCounter{ID: 1, TotalRequests: 4, SuccessCount: 2, FailedCount: 1, InterruptedCount: 1, TotalTokens: 33, TotalCost: 0.6, TotalUseTimeMs: 150}).Error; err != nil {
 		t.Fatalf("create counter: %v", err)
 	}
 
@@ -60,25 +61,29 @@ func TestLogStats_windowedAggregation(t *testing.T) {
 	}
 	var payload struct {
 		Data struct {
-			TotalRequests int64   `json:"total_requests"`
-			SuccessCount  int64   `json:"success_count"`
-			FailedCount   int64   `json:"failed_count"`
-			TotalTokens   int64   `json:"total_tokens"`
-			TotalCost     float64 `json:"total_cost"`
+			TotalRequests    int64   `json:"total_requests"`
+			SuccessCount     int64   `json:"success_count"`
+			FailedCount      int64   `json:"failed_count"`
+			InterruptedCount int64   `json:"interrupted_count"`
+			TotalTokens      int64   `json:"total_tokens"`
+			TotalCost        float64 `json:"total_cost"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
 	}
-	// Window (-3h..now) covers the second success row + the failed row.
-	if payload.Data.TotalRequests != 2 {
-		t.Fatalf("total_requests: want 2, got %d", payload.Data.TotalRequests)
+	// Window (-3h..now) covers the second success row + the failed row + the interrupted row.
+	if payload.Data.TotalRequests != 3 {
+		t.Fatalf("total_requests: want 3, got %d", payload.Data.TotalRequests)
 	}
 	if payload.Data.SuccessCount != 1 {
 		t.Fatalf("success_count: want 1, got %d", payload.Data.SuccessCount)
 	}
 	if payload.Data.FailedCount != 1 {
 		t.Fatalf("failed_count: want 1, got %d", payload.Data.FailedCount)
+	}
+	if payload.Data.InterruptedCount != 1 {
+		t.Fatalf("interrupted_count: want 1, got %d", payload.Data.InterruptedCount)
 	}
 	if payload.Data.TotalTokens != 3 {
 		t.Fatalf("total_tokens: want 3, got %d", payload.Data.TotalTokens)

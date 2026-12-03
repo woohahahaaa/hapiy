@@ -20,6 +20,11 @@
     "keys": "{{count}} Keys",
     "endpoints": "{{count}} Endpoints"
   },
+  "firstProvider": {
+    "title": "还没有供应商",
+    "description": "跟着引导接入第一个供应商，hapiy 会自动为它建好一条完整的工作流。",
+    "cta": "导入你的第一个供应商"
+  },
   "failoverStatus": {
     "provider": "供应商{{disabled}}/{{total}}",
     "baseUrl": "Base URL {{disabled}}/{{total}}",
@@ -149,11 +154,5 @@
     "loading": "models.dev数据加载中…",
     "noMatch": "未找到匹配的模型",
     "placeholder": "输入模型名称"
-  },
-  "addToTopology": {
-    "title": "添加到转发规则？",
-    "description": "供应商「{{name}}」已保存。添加后会单独新建一条工作流（请求入口 + 供应商插槽），放在转发规则最下面一行，不影响现有工作流；暂不添加的话，它不会参与任何请求。",
-    "later": "暂不添加",
-    "confirm": "添加到转发规则"
   }
 }

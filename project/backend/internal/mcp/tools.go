@@ -366,18 +366,19 @@ type usageStatsIn struct {
 }
 
 type usageStatsOut struct {
-	TotalRequests   int64   `json:"total_requests"`
-	SuccessCount    int64   `json:"success_count"`
-	FailedCount     int64   `json:"failed_count"`
-	TotalTokens     int64   `json:"total_tokens"`
-	PromptTokens    int64   `json:"prompt_tokens"`
-	TotalCost       float64 `json:"total_cost"`
-	CacheHitTokens  int64   `json:"cache_hit_tokens"`
-	CacheMissTokens int64   `json:"cache_miss_tokens"`
-	AvgLatencyMs    float64 `json:"avg_latency_ms"`
-	CacheHitRate    float64 `json:"cache_hit_rate"`
-	Throughput      float64 `json:"throughput_tokens_per_second"`
-	Windowed        bool    `json:"windowed" jsonschema:"true 表示按 from/to 聚合，false 表示累计值"`
+	TotalRequests    int64   `json:"total_requests"`
+	SuccessCount     int64   `json:"success_count"`
+	FailedCount      int64   `json:"failed_count"`
+	InterruptedCount int64   `json:"interrupted_count"`
+	TotalTokens      int64   `json:"total_tokens"`
+	PromptTokens     int64   `json:"prompt_tokens"`
+	TotalCost        float64 `json:"total_cost"`
+	CacheHitTokens   int64   `json:"cache_hit_tokens"`
+	CacheMissTokens  int64   `json:"cache_miss_tokens"`
+	AvgLatencyMs     float64 `json:"avg_latency_ms"`
+	CacheHitRate     float64 `json:"cache_hit_rate"`
+	Throughput       float64 `json:"throughput_tokens_per_second"`
+	Windowed         bool    `json:"windowed" jsonschema:"true 表示按 from/to 聚合，false 表示累计值"`
 }
 
 func getUsageStats(db *gorm.DB) func(context.Context, *mcp.CallToolRequest, usageStatsIn) (*mcp.CallToolResult, usageStatsOut, error) {
@@ -390,14 +391,15 @@ func getUsageStats(db *gorm.DB) func(context.Context, *mcp.CallToolRequest, usag
 				return nil, usageStatsOut{}, err
 			}
 			return nil, buildUsageStats(usageStatsOut{
-				TotalRequests:   counter.TotalRequests,
-				SuccessCount:    counter.SuccessCount,
-				FailedCount:     counter.FailedCount,
-				TotalTokens:     counter.TotalTokens,
-				PromptTokens:    counter.PromptTokens,
-				TotalCost:       counter.TotalCost,
-				CacheHitTokens:  counter.CacheHitTokens,
-				CacheMissTokens: counter.CacheMissTokens,
+				TotalRequests:    counter.TotalRequests,
+				SuccessCount:     counter.SuccessCount,
+				FailedCount:      counter.FailedCount,
+				InterruptedCount: counter.InterruptedCount,
+				TotalTokens:      counter.TotalTokens,
+				PromptTokens:     counter.PromptTokens,
+				TotalCost:        counter.TotalCost,
+				CacheHitTokens:   counter.CacheHitTokens,
+				CacheMissTokens:  counter.CacheMissTokens,
 			}), nil
 		}
 
@@ -405,6 +407,7 @@ func getUsageStats(db *gorm.DB) func(context.Context, *mcp.CallToolRequest, usag
 			Select("COALESCE(SUM(total_requests), 0) AS total_requests, " +
 				"COALESCE(SUM(success_count), 0) AS success_count, " +
 				"COALESCE(SUM(failed_count), 0) AS failed_count, " +
+				"COALESCE(SUM(interrupted_count), 0) AS interrupted_count, " +
 				"COALESCE(SUM(total_tokens), 0) AS total_tokens, " +
 				"COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, " +
 				"COALESCE(SUM(total_cost), 0) AS total_cost, " +
@@ -426,28 +429,30 @@ func getUsageStats(db *gorm.DB) func(context.Context, *mcp.CallToolRequest, usag
 			query = query.Where("created_at <= ?", t)
 		}
 		var agg struct {
-			TotalRequests   int64
-			SuccessCount    int64
-			FailedCount     int64
-			TotalTokens     int64
-			PromptTokens    int64
-			TotalCost       float64
-			CacheHitTokens  int64
-			CacheMissTokens int64
-			TotalUseTimeMs  int64
+			TotalRequests    int64
+			SuccessCount     int64
+			FailedCount      int64
+			InterruptedCount int64
+			TotalTokens      int64
+			PromptTokens     int64
+			TotalCost        float64
+			CacheHitTokens   int64
+			CacheMissTokens  int64
+			TotalUseTimeMs   int64
 		}
 		if err := query.Scan(&agg).Error; err != nil {
 			return nil, usageStatsOut{}, err
 		}
 		out := buildUsageStats(usageStatsOut{
-			TotalRequests:   agg.TotalRequests,
-			SuccessCount:    agg.SuccessCount,
-			FailedCount:     agg.FailedCount,
-			TotalTokens:     agg.TotalTokens,
-			PromptTokens:    agg.PromptTokens,
-			TotalCost:       agg.TotalCost,
-			CacheHitTokens:  agg.CacheHitTokens,
-			CacheMissTokens: agg.CacheMissTokens,
+			TotalRequests:    agg.TotalRequests,
+			SuccessCount:     agg.SuccessCount,
+			FailedCount:      agg.FailedCount,
+			InterruptedCount: agg.InterruptedCount,
+			TotalTokens:      agg.TotalTokens,
+			PromptTokens:     agg.PromptTokens,
+			TotalCost:        agg.TotalCost,
+			CacheHitTokens:   agg.CacheHitTokens,
+			CacheMissTokens:  agg.CacheMissTokens,
 		})
 		out.Windowed = true
 		out.AvgLatencyMs = 0

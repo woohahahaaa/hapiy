@@ -139,6 +139,38 @@ describe('dashboardApi.listLogs channel affinity', () => {
   })
 })
 
+describe('dashboardApi.listLogs interrupted status', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('parses interrupted rows with their specific outcome', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      data: [
+        baseLog({ status: 'interrupted', outcome: 'client_disconnected' }),
+        baseLog({ status: 'interrupted', outcome: 'killed' }),
+      ],
+      total: 2,
+    })))
+
+    const result = await dashboardApi.listLogs({ limit: 20, offset: 0 })
+
+    expect(result.logs[0].status).toBe('interrupted')
+    expect(result.logs[0].outcome).toBe('client_disconnected')
+    expect(result.logs[1].outcome).toBe('killed')
+  })
+
+  it('normalizes an unknown outcome to empty', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      data: [baseLog({ status: 'interrupted', outcome: 'something_new' })],
+      total: 1,
+    })))
+
+    const result = await dashboardApi.listLogs({ limit: 20, offset: 0 })
+    expect(result.logs[0].outcome).toBe('')
+  })
+})
+
 describe('dashboardApi.readLogCapturePair timing', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

@@ -171,6 +171,25 @@ func serviceStop(quiet bool) error {
 	return nil
 }
 
+// serviceRestart makes launchd exec the installed binary again, which is how a
+// freshly swapped binary takes over. Plain `kickstart` only starts a service
+// that is not running, so `-k` is what actually replaces the live process.
+func serviceRestart(quiet bool) error {
+	if !serviceInstalled() {
+		return errors.New("service: not installed (run `hapiy service install` first)")
+	}
+	if !serviceActive() {
+		return serviceStart(quiet)
+	}
+	if out, err := exec.Command("launchctl", "kickstart", "-k", serviceTarget()).CombinedOutput(); err != nil {
+		return fmt.Errorf("service: launchctl kickstart -k: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if !quiet {
+		fmt.Println("service: restarted")
+	}
+	return nil
+}
+
 func serviceUninstall() error {
 	path, err := servicePlistPath()
 	if err != nil {

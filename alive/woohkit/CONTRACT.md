@@ -23,7 +23,7 @@ woohkit 是一个「框架 + 规范」：通用逻辑（alive、release、安装
 ```json
 {
   "name": "MyApp", "id": "myapp", "defaultPort": 18799,
-  "shell": { "glass": true, "frameless": true }
+  "shell": { "glass": true, "frameless": true, "dragHeight": 8 }
 }
 ```
 
@@ -32,11 +32,12 @@ woohkit 是一个「框架 + 规范」：通用逻辑（alive、release、安装
 - `defaultPort`：1-65535 的公共端口。**不带 `--port` 时永远用它**；`--port N`
   只对当次运行生效，kit 不记忆、不覆盖、不写回。
 - `shell`（可选，桌面壳外观，见第五节）：`glass`（默认 `true`）毛玻璃背景 /
-  不透明主题色；`frameless`（默认 `true`）无边框顶部 / 系统原生标题栏；`url`
-  （默认空）外壳直接打开的地址（`http(s)://` 或 `file://`，比如线上版
-  `https://app.example.com/` 或本地单页），留空 = 打开本机服务
-  `http://127.0.0.1:<defaultPort>/`。写死在这里，每个项目自己定；改完重新构建
-  桌面壳（release 时打包 `INSTALL_DESKTOP=1` 的壳）才生效。
+  不透明主题色；`frameless`（默认 `true`）无边框顶部 / 系统原生标题栏；
+  `dragHeight`（默认 `8`）无边框时顶部留给拖窗口的空白带高度（px，0-400，0 =
+  页面顶到最上面）；`url`（默认空）外壳直接打开的地址（`http(s)://` 或
+  `file://`，比如线上版 `https://app.example.com/` 或本地单页），留空 = 打开
+  本机服务 `http://127.0.0.1:<defaultPort>/`。写死在这里，每个项目自己定；
+  改完重新构建桌面壳（release 时打包 `INSTALL_DESKTOP=1` 的壳）才生效。
 
 ### 1.2 `scripts/project.sh` — 项目细节 + 钩子
 
@@ -174,8 +175,8 @@ gen` 按它重生成。
 - 壳的行为：窗口只打开 `http://127.0.0.1:<端口>`（端口从 `<用户目录>/.<APP_ID>/port`
   读，读不到退回 `DEFAULT_PORT`）；外链交给系统浏览器。这些由 kit 保证，项目
   无需写任何壳代码。
-- **外观按项目配在 `alive/woohkit.json` 的 `shell` 块**（两个开关互相独立，
-  默认都 `true`；改完重新构建壳才生效）：
+- **外观按项目配在 `alive/woohkit.json` 的 `shell` 块**（各字段互相独立，
+  `glass`/`frameless` 默认 `true`、`dragHeight` 默认 `8`；改完重新构建壳才生效）：
   - `"glass"`：`true` 毛玻璃背景 / `false` 不透明主题色纯色。玻璃要**页面自己
     用半透明背景**（`html, body { background: rgba(10, 2, 2, .35) }` 或透明
     底色上铺半透明卡片）才看得见；体系上 macOS 全版本有（`NSVisualEffectView`，
@@ -186,6 +187,12 @@ gen` 按它重生成。
     （macOS 带应用名，Windows 深色标题栏 + 系统按钮）。无边框时顶部 28px
     （Windows 32px）是拖窗口区，**页面点不到那一带**；窗口边缘可拉伸、贴边
     分屏/双击最大化照旧。
+  - `"dragHeight"`：无边框时**顶部留给拖窗口的空白带高度**（px，整数 0-400，
+    默认 `8`）。留白带是窗口背景（毛玻璃/主题色），按住即拖窗口；**页面从它下方
+    开始**（0 = 页面顶到最上面，跟旧版一样）。只在 `frameless: true` 时生效——
+    原生标题栏本来就能拖。macOS 上红绿灯约占顶部 28px，留白小于它时红绿灯会压在
+    页面顶上；Windows 取 `max(dragHeight, 自绘标题条 32)`，所以留白不挤掉窗口按钮。
+    想给每个项目不同的拖动带就改这个值，不用动壳代码。
   - `"url"`：默认 `""` = 打开本机 `http://127.0.0.1:<端口>/`；填了 `http(s)://`
     地址就先打开它（线上版，如 `"https://or.hihy.me:6060/"`），也可以
     `file://` 指向本地单页。**启动时会先探一次预设地址（4 秒）**：通了开它，

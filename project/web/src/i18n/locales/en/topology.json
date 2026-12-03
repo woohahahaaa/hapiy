@@ -6,6 +6,11 @@
   "state": {
     "loadingTopology": "Loading forwarding rules…"
   },
+  "empty": {
+    "title": "No workflows yet",
+    "description": "Add a provider first — hapiy builds a complete workflow for it automatically.",
+    "cta": "Import your first provider"
+  },
   "error": {
     "loadData": "Failed to load data"
   },

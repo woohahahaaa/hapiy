@@ -250,9 +250,20 @@ func up() error {
 // restartStaleBackend stops the supervisor first (so it cannot respawn the old
 // serve), then the version-mismatched backend, clearing the way for `up` to
 // bring up the new binary.
+//
+// A service-run backend needs its manager to do the restart: launchd and
+// systemd run `serve` directly, so it keeps no pidfile for the kills above and
+// the old process would hold the port with the old version. That is how
+// `hapiy upgrade` used to swap the binary and then time out on the version
+// check for a minute, leaving the previous version serving.
 func restartStaleBackend() {
 	stopSupervisor()
 	stopServe()
+	if serviceActive() {
+		if err := serviceRestart(true); err != nil {
+			fmt.Fprintf(os.Stderr, "hapiy: restart autostart service: %v\n", err)
+		}
+	}
 }
 
 // RestartForUpgrade is called after an in-place upgrade has swapped the binary.

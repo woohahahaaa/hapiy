@@ -103,23 +103,30 @@ func (w *LogWriter) Flush() {
 	// Aggregate the same batch in memory. Channel/management event rows
 	// (Status == "") are excluded from usage stats.
 	var (
-		reqCount     int64
-		succCount    int64
-		failCount    int64
-		totalTokens  int64
-		promptTokens int64
-		totalCost    float64
-		cacheHit     int64
-		cacheMiss    int64
-		totalMs      int64
+		reqCount       int64
+		succCount      int64
+		failCount      int64
+		interruptCount int64
+		totalTokens    int64
+		promptTokens   int64
+		totalCost      float64
+		cacheHit       int64
+		cacheMiss      int64
+		totalMs        int64
 	)
 	for _, l := range batch {
 		switch l.Status {
 		case "":
 			// Event row — skip.
 			continue
-		case "success":
-			succCount++
+		case "success", "interrupted":
+			// 中断（客户端断开/掐断）既不算成功也不算失败，但已消耗的
+			// token/费用与耗时仍计入总量。
+			if l.Status == "success" {
+				succCount++
+			} else {
+				interruptCount++
+			}
 			totalTokens += int64(l.PromptTokens + l.CompletionTokens)
 			promptTokens += int64(l.PromptTokens)
 			cacheHit += int64(l.PromptCacheHitTokens)
@@ -140,12 +147,13 @@ func (w *LogWriter) Flush() {
 	// batch insert succeeds, keeping the two stores in sync.
 	err := w.db.Exec(`
 		INSERT INTO usage_counters
-			(id, total_requests, success_count, failed_count, total_tokens, prompt_tokens, total_cost, cache_hit_tokens, cache_miss_tokens, total_use_time_ms, updated_at)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			(id, total_requests, success_count, failed_count, interrupted_count, total_tokens, prompt_tokens, total_cost, cache_hit_tokens, cache_miss_tokens, total_use_time_ms, updated_at)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			total_requests    = total_requests    + excluded.total_requests,
 			success_count     = success_count     + excluded.success_count,
 			failed_count      = failed_count      + excluded.failed_count,
+			interrupted_count = interrupted_count + excluded.interrupted_count,
 			total_tokens      = total_tokens      + excluded.total_tokens,
 			prompt_tokens     = prompt_tokens     + excluded.prompt_tokens,
 			total_cost        = total_cost        + excluded.total_cost,
@@ -153,7 +161,7 @@ func (w *LogWriter) Flush() {
 			cache_miss_tokens = cache_miss_tokens + excluded.cache_miss_tokens,
 			total_use_time_ms = total_use_time_ms + excluded.total_use_time_ms,
 			updated_at        = excluded.updated_at
-	`, reqCount, succCount, failCount, totalTokens, promptTokens, totalCost, cacheHit, cacheMiss, totalMs, time.Now()).Error
+	`, reqCount, succCount, failCount, interruptCount, totalTokens, promptTokens, totalCost, cacheHit, cacheMiss, totalMs, time.Now()).Error
 	if err != nil {
 		println("logwriter: usage counter upsert failed:", err.Error())
 	}
@@ -163,16 +171,17 @@ func (w *LogWriter) Flush() {
 	// table. Written right after the counter upsert so both stores stay
 	// in lockstep; a failure here is logged, not retried.
 	if err := w.db.Create(&model.UsageStat{
-		TotalRequests:   reqCount,
-		SuccessCount:    succCount,
-		FailedCount:     failCount,
-		TotalTokens:     totalTokens,
-		PromptTokens:    promptTokens,
-		TotalCost:       totalCost,
-		CacheHitTokens:  cacheHit,
-		CacheMissTokens: cacheMiss,
-		TotalUseTimeMs:  totalMs,
-		CreatedAt:       time.Now(),
+		TotalRequests:    reqCount,
+		SuccessCount:     succCount,
+		FailedCount:      failCount,
+		InterruptedCount: interruptCount,
+		TotalTokens:      totalTokens,
+		PromptTokens:     promptTokens,
+		TotalCost:        totalCost,
+		CacheHitTokens:   cacheHit,
+		CacheMissTokens:  cacheMiss,
+		TotalUseTimeMs:   totalMs,
+		CreatedAt:        time.Now(),
 	}).Error; err != nil {
 		println("logwriter: usage stat insert failed:", err.Error())
 	}

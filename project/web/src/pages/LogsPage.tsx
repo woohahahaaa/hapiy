@@ -392,6 +392,10 @@ export function LogsPage() {
                 : t('status.failed')
             return `<#dc2626>${label}</#dc2626>`
           }
+          if (row.status === 'interrupted') {
+            // 中断：客户端提前离开（或掐断）。既不是成功也不是报错，橙色单独标出。
+            return `<#d97706>${t('status.interrupted')}</#d97706>`
+          }
           // 事件行（故障转移/手动禁用/自动恢复/手动恢复/系统管理）：状态列只显示来源标签，
           // 长文本（errorMessage/eventDetail）统一放进详情字段。
           return row.source ? `<#9ca3af>${row.source}</#9ca3af>` : null
@@ -533,6 +537,7 @@ export function LogsPage() {
                   <SelectGroup>
                     <SelectItem value="all">{t('filters.allStatuses')}</SelectItem>
                     <SelectItem value="success">{t('status.success')}</SelectItem>
+                    <SelectItem value="interrupted">{t('status.interrupted')}</SelectItem>
                     <SelectItem value="failed_upstream">{t('status.upstreamError')}</SelectItem>
                     <SelectItem value="failed_local">{t('status.localError')}</SelectItem>
                   </SelectGroup>

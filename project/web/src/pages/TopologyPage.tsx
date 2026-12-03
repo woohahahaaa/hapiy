@@ -2162,6 +2162,7 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
       [
         { id: result.entryId, width: topologyConfig.fallbackNodeSize.width },
         { id: result.slotId, width: topologyConfig.render.slot.shellMinWidth },
+        ...result.slotIds.map((id) => ({ id, width: topologyConfig.render.slot.shellMinWidth })),
       ],
       { alignTo: 'leftmostEntry' },
     )
@@ -2191,6 +2192,9 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     return tp.nodes.filter((n) => isRequestEntry(n) && n.enabled && (n.weight ?? 1) > 0).length
   }, [tp])
   const totalEntries = useMemo(() => (tp ? tp.nodes.filter((n) => isRequestEntry(n)).length : 0), [tp])
+  // 一个供应商、一条工作流都没有时，画布中间给一个引导按钮，点进首次引导页。
+  const showFirstProviderCta =
+    !loading && !error && providers !== null && providers.length === 0 && totalEntries === 0
   const canUndo = historyState.undo > 0
   const canRedo = historyState.redo > 0
 
@@ -2403,6 +2407,17 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
             onAddSwitch={handleAddSwitch}
             onClose={() => setMenuState((s) => ({ ...s, open: false }))}
           />
+        )}
+        {showFirstProviderCta && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+            <div className="pointer-events-auto flex w-full max-w-sm flex-col items-center gap-2 rounded-xl border border-border bg-background px-6 py-5 text-center shadow-sm">
+              <div className="text-sm font-medium">{t('empty.title')}</div>
+              <p className="text-xs leading-5 text-muted-foreground">{t('empty.description')}</p>
+              <Button size="sm" className="mt-1" onClick={() => reactNavigate('/onboarding?force=1')}>
+                {t('empty.cta')}
+              </Button>
+            </div>
+          </div>
         )}
         {nodeInfoDebug && (
         <ExecutorDebug

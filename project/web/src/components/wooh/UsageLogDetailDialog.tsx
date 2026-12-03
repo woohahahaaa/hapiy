@@ -138,13 +138,18 @@ function LogDetailFields({ log }: { log: UsageLog }) {
           label={t('columns.status')}
           value={log.status === 'success'
             ? t('status.success')
-            : log.status === 'failed'
-              ? log.errorOrigin === 'upstream'
-                ? t('status.upstreamError')
-                : log.errorOrigin === 'local'
-                  ? t('status.localError')
-                  : t('status.failed')
-              : (log.source.replace(/^__/, '') || '-')}
+            : log.status === 'interrupted'
+              ? (
+                  // 中断：既不是成功也不是报错，橙色标注。
+                  <span className="text-warning">{t('status.interrupted')}</span>
+                )
+              : log.status === 'failed'
+                ? log.errorOrigin === 'upstream'
+                  ? t('status.upstreamError')
+                  : log.errorOrigin === 'local'
+                    ? t('status.localError')
+                    : t('status.failed')
+                : (log.source.replace(/^__/, '') || '-')}
         />
         {log.status === 'failed' && log.errorMessage && (
           <div className="col-span-2 flex items-baseline gap-2">

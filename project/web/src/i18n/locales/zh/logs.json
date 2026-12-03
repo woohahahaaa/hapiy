@@ -39,6 +39,7 @@
   "status": {
     "success": "成功",
     "failed": "报错",
+    "interrupted": "中断",
     "localError": "hapiy 报错",
     "upstreamError": "上游报错"
   },
@@ -109,6 +110,7 @@
       "totalRequests": "总请求",
       "successRequests": "成功请求",
       "failedRequests": "报错请求",
+      "interruptedRequests": "中断请求",
       "totalTokens": "总Token",
       "averageLatency": "平均延迟",
       "successRate": "成功率",

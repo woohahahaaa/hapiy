@@ -16,10 +16,12 @@ die()  { printf '[%s] %s\n' "${APP_ID:-woohkit}" "$*" >&2; exit 1; }
 hook_exists() { command -v "$1" >/dev/null 2>&1; }
 
 # kit_load_project_json <项目根目录> — 读项目的 alive/woohkit.json（项目自己声明
-# 的身份、默认端口与桌面壳外观：name / id / defaultPort / shell{glass, frameless}），
-# 导出 APP_NAME / APP_ID / DEFAULT_PORT / SHELL_GLASS / SHELL_FRAMELESS。
+# 的身份、默认端口与桌面壳外观：name / id / defaultPort / shell{glass, frameless,
+# dragHeight, url}），导出 APP_NAME / APP_ID / DEFAULT_PORT / SHELL_GLASS /
+# SHELL_FRAMELESS / SHELL_DRAG_HEIGHT / SHELL_URL。
 # 端口只认项目自己的值：--port 只当次生效（见 alive-core），kit 不记忆、不覆盖。
-# shell 块两个开关都给默认 true（无边框 + 毛玻璃）。
+# shell 块：glass / frameless 默认 true（无边框 + 毛玻璃），dragHeight 默认 8（顶部
+# 留给拖窗口的空白高度，px）。
 kit_load_project_json() {
   _kit_json="$1/alive/woohkit.json"
   [ -f "$_kit_json" ] || die "missing alive/woohkit.json（需要 {name, id, defaultPort}，见 alive/woohkit/CONTRACT.md）"
@@ -48,21 +50,25 @@ try:
 except (TypeError, ValueError):
     errs.append("defaultPort（1-65535 的整数）")
 
-# 桌面壳外观（都可选，默认都开）：glass=毛玻璃背景，frameless=无边框顶部。
+# 桌面壳外观（都可选，默认都开）：glass=毛玻璃背景，frameless=无边框顶部，
+# dragHeight=顶部留给拖窗口的空白高度（px，默认 8）。
 # url 填了就打开这个网址（http/https/file 开头），留空=打开本机 http://127.0.0.1:<端口>/。
 shell = cfg.get("shell")
 if shell is None:
     shell = {}
 if not isinstance(shell, dict):
-    errs.append("shell（可选对象：{glass: 布尔, frameless: 布尔, url: 字符串}）")
+    errs.append("shell（可选对象：{glass: 布尔, frameless: 布尔, dragHeight: 整数, url: 字符串}）")
     shell = {}
 glass = shell.get("glass", True)
 frameless = shell.get("frameless", True)
+drag_height = shell.get("dragHeight", 8)
 url = shell.get("url", "")
 if not isinstance(glass, bool):
     errs.append("shell.glass（布尔：true=毛玻璃背景，false=不透明主题色）")
 if not isinstance(frameless, bool):
     errs.append("shell.frameless（布尔：true=无边框顶部，false=系统原生标题栏）")
+if isinstance(drag_height, bool) or not isinstance(drag_height, int) or not (0 <= drag_height <= 400):
+    errs.append("shell.dragHeight（0-400 的整数 px：桌面壳顶部留给拖窗口的空白高度）")
 if not isinstance(url, str):
     errs.append("shell.url（字符串：外壳打开的地址，留空=本机服务）")
 elif url and not re.match(r"^(https?|file)://\S+$", url):
@@ -80,11 +86,12 @@ print("APP_ID=%s" % q(pid))
 print("DEFAULT_PORT=%d" % port)
 print("SHELL_GLASS=%d" % (1 if glass else 0))
 print("SHELL_FRAMELESS=%d" % (1 if frameless else 0))
+print("SHELL_DRAG_HEIGHT=%d" % drag_height)
 print("SHELL_URL=%s" % q(url))
 PY
 )" || die "woohkit.json 无效（$_kit_json）"
   eval "$_kit_out"
-  export APP_NAME APP_ID DEFAULT_PORT SHELL_GLASS SHELL_FRAMELESS SHELL_URL
+  export APP_NAME APP_ID DEFAULT_PORT SHELL_GLASS SHELL_FRAMELESS SHELL_DRAG_HEIGHT SHELL_URL
 }
 
 # ---------------------------------------------------------------------------

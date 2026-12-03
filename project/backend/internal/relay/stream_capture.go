@@ -9,6 +9,10 @@ package relay
 // stream completes the relay handler calls service.LogCapture().UpdateStreamBody
 // to swap the placeholder body written by runTopologyLogOutputs with the
 // real captured bytes. This mirrors the existing UpdateStreamTimings pattern.
+//
+// The capture is capped: a long-lived stream (a 35-minute agent run, for
+// example) must not be able to hold an unbounded copy of its own response in
+// memory. Past the cap the capture stops and reports itself truncated.
 
 import (
 	"bytes"
@@ -16,15 +20,17 @@ import (
 	"sync"
 )
 
-// streamCaptureReader wraps an io.ReadCloser and copies every read chunk
-// into a shared *bytes.Buffer. Safe for concurrent reads because the
-// underlying transport's Read is already serial; we additionally guard the
-// buffer with a mutex so backfill reads do not race with capture writes.
+// StreamCaptureLimit is how much of one streaming response may be kept for the
+// log capture. Bodies are stored per request, so this is also the per-request
+// memory ceiling the capture can add.
+const StreamCaptureLimit = 4 << 20 // 4 MiB
+
 type streamCaptureReader struct {
-	inner io.ReadCloser
-	buf   *bytes.Buffer
-	mu    sync.Mutex
-	done  bool
+	inner     io.ReadCloser
+	buf       *bytes.Buffer
+	mu        sync.Mutex
+	done      bool
+	truncated bool
 }
 
 func newStreamCaptureReader(inner io.ReadCloser, buf *bytes.Buffer) *streamCaptureReader {
@@ -35,7 +41,16 @@ func (r *streamCaptureReader) Read(p []byte) (int, error) {
 	n, err := r.inner.Read(p)
 	if n > 0 {
 		r.mu.Lock()
-		r.buf.Write(p[:n])
+		if room := StreamCaptureLimit - r.buf.Len(); room > 0 {
+			chunk := p[:n]
+			if len(chunk) > room {
+				chunk = chunk[:room]
+				r.truncated = true
+			}
+			r.buf.Write(chunk)
+		} else {
+			r.truncated = true
+		}
 		r.mu.Unlock()
 	}
 	if err == io.EOF {
@@ -48,6 +63,14 @@ func (r *streamCaptureReader) Read(p []byte) (int, error) {
 
 func (r *streamCaptureReader) Close() error {
 	return r.inner.Close()
+}
+
+// Truncated reports whether the response was longer than the capture cap, i.e.
+// the log capture holds only its beginning.
+func (r *streamCaptureReader) Truncated() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.truncated
 }
 
 // Captured returns the bytes accumulated so far. Safe to call concurrently

@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import path from "node:path"
 import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import os from "node:os"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
@@ -45,8 +46,26 @@ function previewShortcut(): Plugin {
   }
 }
 
+// helpDocs ships the help document as a plain file next to the bundle. The Help
+// page renders the same source through `?raw`, and the built-in assistant reads
+// the emitted file at run time (HAPIY_WEB_DIST/help.md), so the document has one
+// source of truth and no copy of it lives inside the backend binary.
+function helpDocs(): Plugin {
+  const files = ["help.md", "help.en.md"]
+  return {
+    name: "help-docs",
+    apply: "build",
+    generateBundle() {
+      for (const file of files) {
+        const source = readFileSync(new URL(`./src/pages/help/${file}`, import.meta.url), "utf8")
+        this.emitFile({ type: "asset", fileName: file, source })
+      }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [flowLogMiddleware(), previewShortcut(), react(), tailwindcss()],
+  plugins: [flowLogMiddleware(), previewShortcut(), helpDocs(), react(), tailwindcss()],
   test: {
     // Component snapshot tests render translated UI; load the i18n singleton
     // (defaults to Chinese) before each test file.

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast'
 import { SecretValue } from '@/components/wooh/SecretValue'
+import { MemoryGuardSection } from '@/components/wooh/MemoryGuardSettings'
 import { dashboardApi, DashboardApiError } from '@/lib/dashboard-api'
 import type { McpStatus } from '@/lib/dashboard-api'
 
@@ -217,6 +218,7 @@ export function OtherSettings() {
           </Button>
         </div>
       </div>
+      <MemoryGuardSection />
     </div>
   )
 }

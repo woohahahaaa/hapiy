@@ -48,7 +48,7 @@ Go to "Models → Providers" and click "Add provider":
 - **Models**: the model names the upstream supports (case-sensitive); you can also click "Fetch models from upstream".
 - **Endpoints**: leave empty to allow any request path.
 
-After saving, make sure the row shows "enabled". A dialog then asks whether to add it to the forwarding rules — choose "Add to forwarding rules" to wire it in automatically (a minimal workflow is created when none is usable), after which requests can route to it; choose "Not now" and the provider only keeps its configuration without serving requests.
+After saving, make sure the row shows "enabled". A new provider is wired into the forwarding rules automatically: saving takes you to the Forwarding rules page, which creates a workflow of its own for it (request entry → providers → failover → request rewrite → response rewrite → concurrency → log capture, with every slot except the provider slot left empty), after which requests can route to it.
 
 ### Step 2 Create a token
 
@@ -163,7 +163,7 @@ There is no "Test connection" button; verify connectivity with "Fetch models fro
 
 Deleting a provider does not clean up its bindings in the forwarding rules — handle those afterwards.
 
-After saving a new provider hapiy asks whether to add it to the forwarding rules: confirming adds it as an extra card to the provider slot of the first usable workflow; if no workflow is enabled yet, a minimal "request entry → providers" chain is created. Providers already in the forwarding rules are not added twice.
+After saving a new provider hapiy adds it to the forwarding rules automatically: it creates a workflow of its own, with no overlap with any existing one — request entry → provider slot (with this provider's card) → failover → request rewrite → response rewrite → concurrency → log capture, every slot except the provider slot left empty. Providers already in the forwarding rules are not added twice. A provider created with "Copy" counts as new and is wired in the same way.
 
 ### Tokens
 

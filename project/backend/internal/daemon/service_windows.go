@@ -198,6 +198,28 @@ func serviceStop(quiet bool) error {
 	return nil
 }
 
+// serviceRestart runs the task again from a clean slate, which is how a freshly
+// swapped binary takes over after an upgrade: /End stops the task, the pidfile
+// cleanup takes the supervisor and its serve with it, then the task starts both
+// from the new file.
+func serviceRestart(quiet bool) error {
+	if !serviceInstalled() {
+		return errors.New("service: not installed (run `hapiy service install` first)")
+	}
+	if !serviceActive() {
+		return serviceStart(quiet)
+	}
+	_, _ = exec.Command("schtasks", "/End", "/TN", serviceWindowsTaskName).CombinedOutput()
+	stopLocalBackendForService()
+	if out, err := exec.Command("schtasks", "/Run", "/TN", serviceWindowsTaskName).CombinedOutput(); err != nil {
+		return fmt.Errorf("service: schtasks /Run: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	if !quiet {
+		fmt.Println("service: restarted")
+	}
+	return nil
+}
+
 func serviceUninstall() error {
 	if !serviceInstalled() {
 		fmt.Println("service: not installed; nothing to remove")

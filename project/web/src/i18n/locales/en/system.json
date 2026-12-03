@@ -1,0 +1,24 @@
+{
+  "overload": {
+    "title": "Memory guard tripped",
+    "reasonMemory": "Memory used by forwarding exceeded the threshold ({{percent}}% / {{threshold}}%), so new relay requests are being refused.",
+    "reasonActive": "Concurrent requests exceeded the limit ({{active}} / {{max}}), so new relay requests are being refused.",
+    "hint": "Sign-in and the dashboard keep working; restarting the service clears it right away.",
+    "restart": "Restart service",
+    "restarting": "Restarting…"
+  },
+  "settings": {
+    "title": "Memory guard",
+    "description": "When memory used by forwarding passes the threshold, hapiy refuses new relay requests for a while instead of letting the process be killed by the system.\nOnly relay endpoints are affected: sign-in and this page always work, which is why the restart button lives here.",
+    "enabled": "Enable memory guard",
+    "threshold": "Memory threshold",
+    "thresholdUnit": "%",
+    "thresholdHint": "A percentage of physical memory. Empty or invalid values fall back to the default 90%.",
+    "current": "Currently {{percent}}% ({{heap}} / {{total}})",
+    "limit": "Runtime limit {{limit}}",
+    "restart": "Restart service",
+    "restartHint": "A restart only clears memory; settings and logs are kept.",
+    "saved": "Saved",
+    "saveFailed": "Save failed"
+  }
+}

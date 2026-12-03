@@ -1,5 +1,10 @@
 {
   "name": "hapiy",
   "id": "hapiy",
-  "defaultPort": 18009
+  "defaultPort": 18009,
+  "shell": {
+    "glass": true,
+    "frameless": true,
+    "dragHeight": 28
+  }
 }

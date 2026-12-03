@@ -119,7 +119,13 @@ type Log struct {
 	// switching the global billing currency only affects new records.
 	Currency string `json:"currency"`
 	UseTime  int    `json:"use_time"` // milliseconds
-	Status   string `json:"status"`   // success / failed
+	Status   string `json:"status"`   // success / failed / interrupted
+	// Outcome names the specific way an "interrupted" row ended: it means
+	// the client closed the stream early (client_disconnected) or the
+	// request was killed from the monitor (killed). Empty on
+	// success/failed and event rows; not a verdict of its own — an
+	// interrupted request is neither a success nor a failure.
+	Outcome string `gorm:"type:text" json:"outcome,omitempty"`
 	// AffinityReuse records how much of the last channel-affinity channel was
 	// reused on this request: empty when no channel-affinity binding applied,
 	// otherwise "none" / "partial" / "full" (see relay.AffinityReuse*).
@@ -196,17 +202,18 @@ func (l *Log) BeforeCreate(tx *gorm.DB) error {
 // logs table are NOT migrated: counters start fresh so subsequent totals
 // stay in lockstep with the logs that produced them.
 type UsageCounter struct {
-	ID              uint      `gorm:"primaryKey" json:"-"`
-	TotalRequests   int64     `json:"total_requests"`
-	SuccessCount    int64     `json:"success_count"`
-	FailedCount     int64     `json:"failed_count"`
-	TotalTokens     int64     `json:"total_tokens"`
-	PromptTokens    int64     `json:"prompt_tokens"`
-	TotalCost       float64   `json:"total_cost"`
-	CacheHitTokens  int64     `json:"cache_hit_tokens"`
-	CacheMissTokens int64     `json:"cache_miss_tokens"`
-	TotalUseTimeMs  int64     `json:"total_use_time_ms"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID               uint      `gorm:"primaryKey" json:"-"`
+	TotalRequests    int64     `json:"total_requests"`
+	SuccessCount     int64     `json:"success_count"`
+	FailedCount      int64     `json:"failed_count"`
+	InterruptedCount int64     `json:"interrupted_count"`
+	TotalTokens      int64     `json:"total_tokens"`
+	PromptTokens     int64     `json:"prompt_tokens"`
+	TotalCost        float64   `json:"total_cost"`
+	CacheHitTokens   int64     `json:"cache_hit_tokens"`
+	CacheMissTokens  int64     `json:"cache_miss_tokens"`
+	TotalUseTimeMs   int64     `json:"total_use_time_ms"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // UsageStat is the 活动监视 page's dedicated stats store: one row per
@@ -215,17 +222,18 @@ type UsageCounter struct {
 // it — and wiped together with the lifetime UsageCounter by the 清空用量
 // action, never by ClearLogs.
 type UsageStat struct {
-	ID              uint      `gorm:"primaryKey" json:"-"`
-	TotalRequests   int64     `json:"total_requests"`
-	SuccessCount    int64     `json:"success_count"`
-	FailedCount     int64     `json:"failed_count"`
-	TotalTokens     int64     `json:"total_tokens"`
-	PromptTokens    int64     `json:"prompt_tokens"`
-	TotalCost       float64   `json:"total_cost"`
-	CacheHitTokens  int64     `json:"cache_hit_tokens"`
-	CacheMissTokens int64     `json:"cache_miss_tokens"`
-	TotalUseTimeMs  int64     `json:"total_use_time_ms"`
-	CreatedAt       time.Time `gorm:"index" json:"created_at"`
+	ID               uint      `gorm:"primaryKey" json:"-"`
+	TotalRequests    int64     `json:"total_requests"`
+	SuccessCount     int64     `json:"success_count"`
+	FailedCount      int64     `json:"failed_count"`
+	InterruptedCount int64     `json:"interrupted_count"`
+	TotalTokens      int64     `json:"total_tokens"`
+	PromptTokens     int64     `json:"prompt_tokens"`
+	TotalCost        float64   `json:"total_cost"`
+	CacheHitTokens   int64     `json:"cache_hit_tokens"`
+	CacheMissTokens  int64     `json:"cache_miss_tokens"`
+	TotalUseTimeMs   int64     `json:"total_use_time_ms"`
+	CreatedAt        time.Time `gorm:"index" json:"created_at"`
 }
 
 // RewriteRule model

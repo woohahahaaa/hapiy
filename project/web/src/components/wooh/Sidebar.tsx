@@ -434,9 +434,10 @@ export function AppSidebar() {
           </div>
         ) : (
           <div className="flex flex-col items-center justify-center gap-1 py-1">
+            {/* 折叠态：logo 始终在最上面 */}
+            {logoButton}
             {chatButton}
             <SidebarTrigger size="icon" />
-            {logoButton}
           </div>
         )}
       </SidebarHeader>

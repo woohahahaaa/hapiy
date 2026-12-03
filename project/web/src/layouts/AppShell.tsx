@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AgentDock, AgentDockProvider } from '@/components/wooh/AgentDock'
 import { AppSidebar } from '@/components/wooh/Sidebar'
+import { OverloadBanner } from '@/components/wooh/OverloadBanner'
 import { DialogHostProvider } from '@/components/wooh/dialog/host'
 
 interface AppShellProps {
@@ -27,6 +28,9 @@ function ShellBody({ children }: AppShellProps) {
           靠宽度过渡完成收放，不卸载、不闪。 */}
       <AppSidebar />
       <SidebarInset ref={setDialogHost} className="overflow-hidden">
+        {/* 内存保护的横幅：只在后端真的开始拒绝转发请求时出现，
+            说明原因并给出一键重启——它是唯一的出路提示。 */}
+        <OverloadBanner />
         {/* 页面内容单独一层滚动：弹窗仍挂在不滚动的 SidebarInset 上，
             滚动管理面板时弹窗不会跟着偏移。 */}
         <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">

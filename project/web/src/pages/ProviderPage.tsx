@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogScrollBod
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { collectDeclaredEndpoints, normalizeEndpointPath, parseEndpointPaths, seedModelEndpointsFromProvider } from '@/lib/provider-endpoints'
+import { isRequestEntry } from '@/lib/flat-topology'
 import { joinModelListUrl, pickFetchModelKey } from '@/lib/provider-fetch'
 import { providerCopyInput, providerCopyName } from '@/lib/provider-copy'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -179,6 +180,8 @@ export function ProviderPage() {
   const navigate = useNavigate()
   const [providers, setProviders] = useState<readonly Provider[]>([])
   const [total, setTotal] = useState(0)
+  // 转发规则里是否已有工作流（请求入口）。首次引导按钮要求「没有供应商、也没有工作流」。
+  const [hasWorkflow, setHasWorkflow] = useState(false)
   // 分页状态缓存（usePersistedState）：刷新保留，切走本页即清除。
   const [offset, setOffset] = usePersistedState('providers.offset', 0)
   const [limit, setLimit] = usePersistedState('providers.limit', 50)
@@ -194,8 +197,6 @@ export function ProviderPage() {
   // when the operator is looking at the chat panel.
   const [highlightId, setHighlightId] = useState('')
   const highlightTimer = useRef<number | null>(null)
-  // 新建成功后询问是否接入转发规则；非空即弹窗。
-  const [createdProvider, setCreatedProvider] = useState<Provider | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -379,6 +380,17 @@ export function ProviderPage() {
       setProviders(result.providers)
       setTotal(result.total)
       setDisableStatuses(new Map(statuses.map((status) => [status.providerId, status])))
+      // 一个供应商都没有时才去查转发规则：查不到就当作已有工作流，不给引导按钮。
+      if (result.total === 0) {
+        try {
+          const flat = await dashboardApi.getFlatTopology()
+          setHasWorkflow(flat.nodes.some(isRequestEntry))
+        } catch {
+          setHasWorkflow(true)
+        }
+      } else {
+        setHasWorkflow(true)
+      }
     } catch (error) {
       setError(toErrorMessage(error))
     } finally {
@@ -465,8 +477,11 @@ export function ProviderPage() {
         message: target ? '供应商已保存' : '供应商已创建',
         data: { provider_id: saved.id, name: saved.name },
       })
-      // 新建的供应商默认不在拓扑里，只有接入拓扑后请求才会真的路由到它。
-      if (!target) setCreatedProvider(saved)
+      // 新建的供应商自动接入转发规则：跳到转发规则页，由它建一条独立、
+      // 含全部关键插槽的新工作流（旧的「是否添加」弹窗已去掉）。
+      if (!target) {
+        navigate('/', { state: { addProviderId: saved.id, addProviderName: saved.name } })
+      }
     } catch (error) {
       const message = toErrorMessage(error)
       setError(message)
@@ -529,20 +544,14 @@ export function ProviderPage() {
       const name = providerCopyName(provider.name, t('list.copySuffix'), taken)
       const copied = await dashboardApi.createProvider(providerCopyInput(provider, name))
       await loadProviders()
-      flashProvider(copied.id)
       toast(t('toast.copied', { name: copied.name }))
+      // 复制出来的同样是新建供应商：一并自动接入转发规则，跳过去看新工作流。
+      navigate('/', { state: { addProviderId: copied.id, addProviderName: copied.name } })
     } catch (error) {
       setError(toErrorMessage(error))
     } finally {
       setIsSaving(false)
     }
-  }
-
-  const handleAddToTopology = () => {
-    const provider = createdProvider
-    if (!provider) return
-    setCreatedProvider(null)
-    navigate('/', { state: { addProviderId: provider.id, addProviderName: provider.name } })
   }
 
   // 获取模型弹窗切换 /v1 去重后会立即写回后端；同步列表快照，保证关闭
@@ -664,6 +673,17 @@ export function ProviderPage() {
           onOffsetChange={setOffset}
           onLimitChange={setLimit}
           emptyText={t('list.empty')}
+          emptyContent={
+            total === 0 && !hasWorkflow ? (
+              <div className="flex flex-col items-center gap-2 py-2">
+                <div className="text-sm font-medium text-foreground">{t('firstProvider.title')}</div>
+                <p className="max-w-md leading-5">{t('firstProvider.description')}</p>
+                <Button size="sm" className="mt-1" onClick={() => navigate('/onboarding?force=1')}>
+                  {t('firstProvider.cta')}
+                </Button>
+              </div>
+            ) : undefined
+          }
           rowClassName={(provider) => (provider.id === highlightId ? 'bg-primary/10' : '')}
           onRetry={() => void loadProviders()}
           actions={(
@@ -743,32 +763,6 @@ export function ProviderPage() {
                   <Button onClick={() => { void runCopy() }} disabled={isSaving}>
                     {isSaving ? t('actions.saving') : t('dialog.copyConfirm')}
                   </Button>
-                </>
-              }
-            />
-          </DialogContent>
-        </Dialog>
-
-        <Dialog
-          open={createdProvider !== null}
-          onOpenChange={(open) => {
-            if (!open) setCreatedProvider(null)
-          }}
-        >
-          <DialogContent width="sm" scrollFooter>
-            <DialogHeader>
-              <DialogTitle>{t('addToTopology.title')}</DialogTitle>
-              <DialogDescription>
-                {t('addToTopology.description', { name: createdProvider?.name ?? '' })}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogScrollBody
-              footer={
-                <>
-                  <Button variant="outline" onClick={() => setCreatedProvider(null)}>
-                    {t('addToTopology.later')}
-                  </Button>
-                  <Button onClick={handleAddToTopology}>{t('addToTopology.confirm')}</Button>
                 </>
               }
             />

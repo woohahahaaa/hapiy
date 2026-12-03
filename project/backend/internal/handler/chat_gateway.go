@@ -82,6 +82,36 @@ type chatGatewayRequest struct {
 	ReasoningEffort string               `json:"reasoning_effort,omitempty"`
 }
 
+// chatGatewayReasoningDetail is one block of a provider's reasoning_details:
+// OpenRouter and friends send a list of text/summary blocks.
+type chatGatewayReasoningDetail struct {
+	Type    string  `json:"type"`
+	Text    *string `json:"text,omitempty"`
+	Summary *string `json:"summary,omitempty"`
+}
+
+// gatewayReasoning picks the model's thinking out of an OpenAI-shaped answer,
+// however the provider spelled it: DeepSeek and xAI use reasoning_content,
+// OpenRouter uses reasoning, and some send reasoning_details blocks.
+func gatewayReasoning(reasoning, reasoningContent *string, details []chatGatewayReasoningDetail) string {
+	for _, candidate := range []*string{reasoning, reasoningContent} {
+		if candidate != nil && strings.TrimSpace(*candidate) != "" {
+			return *candidate
+		}
+	}
+	var builder strings.Builder
+	for _, detail := range details {
+		for _, text := range []*string{detail.Text, detail.Summary} {
+			if text != nil && strings.TrimSpace(*text) != "" {
+				builder.WriteString(*text)
+				builder.WriteString("\n")
+				break
+			}
+		}
+	}
+	return strings.TrimSpace(builder.String())
+}
+
 // complete sends one step of the turn through the gateway. user is the
 // dashboard account the turn belongs to; sessionID is the console thread,
 // carried in the same X-Session-Id header external clients use so channel
@@ -159,8 +189,11 @@ func (g *chatGateway) complete(ctx context.Context, user, sessionID, modelName s
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content   json.RawMessage `json:"content"`
-				ToolCalls []struct {
+				Content          json.RawMessage              `json:"content"`
+				Reasoning        *string                      `json:"reasoning"`
+				ReasoningContent *string                      `json:"reasoning_content"`
+				ReasoningDetails []chatGatewayReasoningDetail `json:"reasoning_details"`
+				ToolCalls        []struct {
 					ID       string `json:"id"`
 					Type     string `json:"type"`
 					Function struct {
@@ -188,6 +221,7 @@ func (g *chatGateway) complete(ctx context.Context, user, sessionID, modelName s
 	if text, textErr := messageText(message.Content); textErr == nil {
 		result.Text = text
 	}
+	result.Reasoning = gatewayReasoning(message.Reasoning, message.ReasoningContent, message.ReasoningDetails)
 	for _, call := range message.ToolCalls {
 		result.ToolCalls = append(result.ToolCalls, chatproto.ToolCall{
 			ID:        call.ID,

@@ -1,0 +1,24 @@
+{
+  "overload": {
+    "title": "内存保护已触发",
+    "reasonMemory": "转发可用内存占用超过设定阈值（{{percent}}% / {{threshold}}%），新的转发请求已被暂时拒绝。",
+    "reasonActive": "并发请求超过上限（{{active}} / {{max}}），新的转发请求已被暂时拒绝。",
+    "hint": "登录和管理页面不受影响，重启服务即可立即恢复。",
+    "restart": "重启服务",
+    "restarting": "重启中…"
+  },
+  "settings": {
+    "title": "内存保护",
+    "description": "转发占用的内存超过阈值时，hapiy 会暂时拒绝新的转发请求，避免进程被系统杀掉。\n只影响转发接口：登录和本页始终可用，因此可以在这里重启服务。",
+    "enabled": "启用内存保护",
+    "threshold": "内存阈值",
+    "thresholdUnit": "%",
+    "thresholdHint": "按物理内存的百分比计算。留空或填 0 以外的非法值会回落到默认 90%。",
+    "current": "当前占用 {{percent}}%（{{heap}} / {{total}}）",
+    "limit": "运行时上限 {{limit}}",
+    "restart": "重启服务",
+    "restartHint": "重启只清空内存占用，配置与日志都会保留。",
+    "saved": "已保存",
+    "saveFailed": "保存失败"
+  }
+}

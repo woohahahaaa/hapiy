@@ -21,6 +21,11 @@
     "keys": "{{count}} Keys",
     "endpoints": "{{count}} Endpoints"
   },
+  "firstProvider": {
+    "title": "No providers yet",
+    "description": "Follow the setup guide to add your first provider — hapiy builds a complete workflow for it.",
+    "cta": "Import your first provider"
+  },
   "failoverStatus": {
     "provider": "Provider {{disabled}}/{{total}}",
     "baseUrl": "Base URL {{disabled}}/{{total}}",
@@ -154,11 +159,5 @@
     "loading": "Loading models.dev data…",
     "noMatch": "No matching model found",
     "placeholder": "Enter model name"
-  },
-  "addToTopology": {
-    "title": "Add to forwarding rules?",
-    "description": "Provider \"{{name}}\" has been saved. Adding it creates a separate workflow (request entry + provider slot) in a new bottom row, leaving existing workflows untouched; if you skip this, it will not participate in any request.",
-    "later": "Not now",
-    "confirm": "Add to forwarding rules"
   }
 }

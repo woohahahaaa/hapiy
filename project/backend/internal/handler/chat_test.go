@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -1384,4 +1386,231 @@ func TestTruncateChatToolResultKeepsRunesWhole(t *testing.T) {
 	if short := "abc"; truncateChatToolResult(short, 10) != short {
 		t.Fatalf("short payload must pass through unchanged")
 	}
+}
+
+// A turn's tool calls travel with the reply and are streamed while the turn
+// still runs, so the console can draw a row per call instead of only showing
+// the final text.
+func TestSendChatMessageReportsToolSteps(t *testing.T) {
+	var requests int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		if requests == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":null,"reasoning_content":"先看一眼供应商列表。","tool_calls":[{"id":"call_1","type":"function","function":{"name":"list_providers","arguments":"{\"include_disabled\":true}"}}]}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"目前有 1 个供应商。"}}]}`))
+	}))
+	defer upstream.Close()
+
+	db := newChatTestDB(t)
+	upstreamProvider(t, db, "p1", "Alpha", upstream.URL, true, true)
+	engine := relay.NewEngine(db)
+	if err := engine.LoadProviders(); err != nil {
+		t.Fatal(err)
+	}
+	router := newChatRouter(t, db, engine, "alice")
+	threadID := createChatTestThread(t, router)
+
+	events, cancel := dashboardEventsHub.subscribe()
+	defer cancel()
+
+	rec := doJSON(t, router, http.MethodPost, "/chat/threads/"+threadID+"/messages",
+		`{"content":"现在有哪些供应商？","model":"test-model","provider_id":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("send status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			AssistantMessage model.ChatMessage `json:"assistant_message"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	var steps []chatStep
+	if err := json.Unmarshal([]byte(payload.Data.AssistantMessage.Steps), &steps); err != nil {
+		t.Fatalf("steps %q: %v", payload.Data.AssistantMessage.Steps, err)
+	}
+	if len(steps) != 2 {
+		t.Fatalf("expected a thinking row and a tool row, got %+v", steps)
+	}
+	if steps[0].Name != "thinking" || steps[0].Result != "先看一眼供应商列表。" {
+		t.Fatalf("thinking row is missing its reasoning: %+v", steps[0])
+	}
+	step := steps[1]
+	if step.Name != "list_providers" || step.Status != "ok" {
+		t.Fatalf("unexpected step: %+v", step)
+	}
+	if step.Title == "" || step.Detail != "include_disabled=true" {
+		t.Fatalf("step is missing its label or digest: %+v", step)
+	}
+	if step.Result == "" || step.Arguments == "" {
+		t.Fatalf("step is missing its arguments or output: %+v", step)
+	}
+
+	// The row is published as the call starts and again with its outcome.
+	deadline := time.After(2 * time.Second)
+	running := false
+	for !running {
+		select {
+		case event := <-events:
+			if event.event != "chat_step" {
+				continue
+			}
+			var frame struct {
+				ThreadID string   `json:"thread_id"`
+				Step     chatStep `json:"step"`
+			}
+			if err := json.Unmarshal([]byte(event.data), &frame); err != nil {
+				t.Fatal(err)
+			}
+			if frame.ThreadID != threadID {
+				t.Fatalf("unexpected step frame: %+v", frame)
+			}
+			if frame.Step.Name != "list_providers" {
+				continue
+			}
+			running = frame.Step.Status == "running"
+		case <-deadline:
+			t.Fatal("no chat_step event was published")
+		}
+	}
+}
+
+// The help document rides with every console turn, is read from disk on each
+// turn — an edit between two turns must show up in the second one — and follows
+// the console's language.
+func TestSendChatMessageCarriesTheHelpDocument(t *testing.T) {
+	docPath := filepath.Join(t.TempDir(), "help.md")
+	enPath := filepath.Join(t.TempDir(), "help.en.md")
+	if err := os.WriteFile(docPath, []byte("# 第一版\n\n## 典型场景\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(enPath, []byte("# hapiy Help\n\n## Typical scenarios\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HAPIY_HELP_DOC", docPath)
+	t.Setenv("HAPIY_HELP_DOC_EN", enPath)
+
+	var captured []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, message := range body.Messages {
+			if message.Role == "system" {
+				captured = append(captured, message.Content)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"好。"}}]}`))
+	}))
+	defer upstream.Close()
+
+	db := newChatTestDB(t)
+	upstreamProvider(t, db, "p1", "Alpha", upstream.URL, true, true)
+	engine := relay.NewEngine(db)
+	if err := engine.LoadProviders(); err != nil {
+		t.Fatal(err)
+	}
+	router := newChatRouter(t, db, engine, "alice")
+	threadID := createChatTestThread(t, router)
+
+	rec := doJSON(t, router, http.MethodPost, "/chat/threads/"+threadID+"/messages",
+		`{"content":"hapiy 能干什么？","model":"test-model","provider_id":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("send status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(captured) != 1 {
+		t.Fatalf("expected one upstream call, got %d", len(captured))
+	}
+	if !strings.Contains(captured[0], "帮助文档全文") || !strings.Contains(captured[0], "第一版") {
+		t.Fatalf("the document did not ride with the turn: %q", firstRunes(captured[0], 200))
+	}
+
+	// Editing the file is enough: no restart, no rebuild, no cache.
+	if err := os.WriteFile(docPath, []byte("# 第二版\n\n## 典型场景\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec = doJSON(t, router, http.MethodPost, "/chat/threads/"+threadID+"/messages",
+		`{"content":"再说一次","model":"test-model","provider_id":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("send status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	latest := captured[len(captured)-1]
+	if !strings.Contains(latest, "第二版") || strings.Contains(latest, "第一版") {
+		t.Fatalf("the turn did not pick up the edited document: %q", firstRunes(latest, 200))
+	}
+
+	// An English console gets the English document.
+	rec = doJSON(t, router, http.MethodPost, "/chat/threads/"+threadID+"/messages",
+		`{"content":"What can hapiy do?","model":"test-model","provider_id":"","lang":"en-US"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("send status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	english := captured[len(captured)-1]
+	if !strings.Contains(english, "Below is the full help document") || !strings.Contains(english, "Typical scenarios") {
+		t.Fatalf("the English document did not ride with the turn: %q", firstRunes(english, 200))
+	}
+}
+
+// A server that cannot find the document still answers: the turn simply goes
+// out without it.
+func TestSendChatMessageWithoutAHelpDocument(t *testing.T) {
+	t.Setenv("HAPIY_HELP_DOC", "")
+	t.Setenv("HAPIY_HELP_DOC_EN", "")
+	t.Setenv("HAPIY_WEB_DIST", "")
+	captured := ""
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, message := range body.Messages {
+			if message.Role == "system" {
+				captured = message.Content
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"好。"}}]}`))
+	}))
+	defer upstream.Close()
+
+	db := newChatTestDB(t)
+	upstreamProvider(t, db, "p1", "Alpha", upstream.URL, true, true)
+	engine := relay.NewEngine(db)
+	if err := engine.LoadProviders(); err != nil {
+		t.Fatal(err)
+	}
+	router := newChatRouter(t, db, engine, "alice")
+	threadID := createChatTestThread(t, router)
+
+	rec := doJSON(t, router, http.MethodPost, "/chat/threads/"+threadID+"/messages",
+		`{"content":"hapiy 能干什么？","model":"test-model","provider_id":""}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("send status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(captured, "帮助文档全文") {
+		t.Fatalf("no document should have been attached: %q", firstRunes(captured, 200))
+	}
+	if !strings.Contains(captured, "你是 hapiy 的内置 AI 助手") {
+		t.Fatalf("the identity block must survive a missing document: %q", firstRunes(captured, 200))
+	}
+}
+
+func firstRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "…"
 }

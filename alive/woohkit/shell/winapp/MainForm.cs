@@ -11,6 +11,9 @@
 //     关闭），其余区域按住即拖动窗口；窗口边缘 6px 可拉伸。窗口本体仍是标准
 //     可调窗口（WM_NCCALCSIZE 把非客户区清掉），贴边分屏、双击最大化、圆角、
 //     投影都是系统原生行为。false = 系统原生标题栏（深色）。
+//     ShellConfig.DragHeight（shell.dragHeight）指定顶部留给拖窗口的空白带高度：
+//     页面从它下方开始，带内（除按钮外）按住即拖窗；取 max(DragHeight, 32)，
+//     不会挤掉自绘标题条上的窗口按钮。
 //   - Glass：Win11 22H2+（build ≥ 22621）用 DWM 系统背景材质（Acrylic）+ 扩展
 //     边框，页面底色透明、DWM 材质透出来（标题条用“黑=透明”的老规矩清底）；
 //     其它系统（Win10 等）自动退回主题色纯色，不会黑屏。页面用半透明背景
@@ -115,8 +118,9 @@ namespace KitShell
         private readonly string _initialUrl;
         private int _retries;
 
-        // 无边框模式的度量与状态（Glass 关掉时都为 0/空）。
+        // 无边框模式的度量与状态（Frameless 关掉时都为 0/空）。
         private readonly int _captionH;
+        private readonly int _bandH;
         private readonly int _btnW;
         private readonly int _resizeB;
         private bool _backdropOk;
@@ -131,6 +135,10 @@ namespace KitShell
                 _captionH = (int)Math.Round(32.0 * DeviceDpi / 96.0);
                 _btnW = (int)Math.Round(46.0 * DeviceDpi / 96.0);
                 _resizeB = (int)Math.Round(6.0 * DeviceDpi / 96.0);
+                // 顶部留白（shell.dragHeight）：页面从它下方开始；不小于标题条，
+                // 免得挤掉右端三个窗口按钮。
+                _bandH = Math.Max(_captionH,
+                    (int)Math.Round(ShellConfig.DragHeight * DeviceDpi / 96.0));
             }
 
             Text = ShellConfig.AppName;
@@ -146,7 +154,7 @@ namespace KitShell
             {
                 // 保留“标准可调窗口”本体（原生拉伸/分屏/最大化/圆角投影），
                 // 非客户区由 WM_NCCALCSIZE 画没（见 WndProc）。
-                Padding = new Padding(0, _captionH, 0, 0);
+                Padding = new Padding(0, _bandH, 0, 0);
                 DoubleBuffered = true;
             }
             else
@@ -266,7 +274,7 @@ namespace KitShell
                 if (top) return HTTOP;
                 if (bottom) return HTBOTTOM;
             }
-            if (p.Y < _captionH) return HTCAPTION;    // 标题条其余部分：拖窗口
+            if (p.Y < _bandH) return HTCAPTION;    // 标题条 + 顶部留白：拖窗口
             return HTCLIENT;
         }
 
@@ -296,7 +304,7 @@ namespace KitShell
                 // 扩展边框区里黑色 = 全透明：清掉上一次画的按钮，露出玻璃
                 using (var b = new SolidBrush(Color.Black))
                 {
-                    g.FillRectangle(b, 0, 0, ClientSize.Width, _captionH);
+                    g.FillRectangle(b, 0, 0, ClientSize.Width, _bandH);
                 }
             }
 

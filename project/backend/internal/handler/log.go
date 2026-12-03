@@ -151,7 +151,7 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 		fromStr := c.Query("from")
 		toStr := c.Query("to")
 
-		var totalRequests, successCount, failedCount, totalTokens, promptTokens int64
+		var totalRequests, successCount, failedCount, interruptedCount, totalTokens, promptTokens int64
 		var totalCost float64
 		var cacheHitTokens, cacheMissTokens, totalUseTimeMs int64
 
@@ -160,6 +160,7 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 				Select("COALESCE(SUM(total_requests), 0) AS total_requests, "+
 					"COALESCE(SUM(success_count), 0) AS success_count, "+
 					"COALESCE(SUM(failed_count), 0) AS failed_count, "+
+					"COALESCE(SUM(interrupted_count), 0) AS interrupted_count, "+
 					"COALESCE(SUM(total_tokens), 0) AS total_tokens, "+
 					"COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "+
 					"COALESCE(SUM(total_cost), 0) AS total_cost, "+
@@ -184,15 +185,16 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 			}
 
 			var agg struct {
-				TotalRequests   int64
-				SuccessCount    int64
-				FailedCount     int64
-				TotalTokens     int64
-				PromptTokens    int64
-				TotalCost       float64
-				CacheHitTokens  int64
-				CacheMissTokens int64
-				TotalUseTimeMs  int64
+				TotalRequests    int64
+				SuccessCount     int64
+				FailedCount      int64
+				InterruptedCount int64
+				TotalTokens      int64
+				PromptTokens     int64
+				TotalCost        float64
+				CacheHitTokens   int64
+				CacheMissTokens  int64
+				TotalUseTimeMs   int64
 			}
 			if err := query.Scan(&agg).Error; err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -201,6 +203,7 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 			totalRequests = agg.TotalRequests
 			successCount = agg.SuccessCount
 			failedCount = agg.FailedCount
+			interruptedCount = agg.InterruptedCount
 			totalTokens = agg.TotalTokens
 			promptTokens = agg.PromptTokens
 			totalCost = agg.TotalCost
@@ -217,6 +220,7 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 			totalRequests = counter.TotalRequests
 			successCount = counter.SuccessCount
 			failedCount = counter.FailedCount
+			interruptedCount = counter.InterruptedCount
 			totalTokens = counter.TotalTokens
 			promptTokens = counter.PromptTokens
 			totalCost = counter.TotalCost
@@ -251,16 +255,17 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 		// cache_hit_tokens is the raw counter alongside the rate: the UI
 		// subtracts it from total_tokens for the 总 Token（缓存命中去重）card.
 		c.JSON(http.StatusOK, gin.H{"data": gin.H{
-			"total_requests":   totalRequests,
-			"success_count":    successCount,
-			"failed_count":     failedCount,
-			"total_tokens":     totalTokens,
-			"average_latency":  avgLatency,
-			"total_cost":       totalCost,
-			"cache_hit_rate":   cacheHitRate,
-			"cache_hit_tokens": cacheHitTokens,
-			"throughput":       throughput,
-			"models":           []struct{}{},
+			"total_requests":    totalRequests,
+			"success_count":     successCount,
+			"failed_count":      failedCount,
+			"interrupted_count": interruptedCount,
+			"total_tokens":      totalTokens,
+			"average_latency":   avgLatency,
+			"total_cost":        totalCost,
+			"cache_hit_rate":    cacheHitRate,
+			"cache_hit_tokens":  cacheHitTokens,
+			"throughput":        throughput,
+			"models":            []struct{}{},
 		}})
 	}
 }

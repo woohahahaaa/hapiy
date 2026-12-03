@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/hapiy/hapiy/internal/middleware"
 	"github.com/hapiy/hapiy/internal/model"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -41,6 +42,12 @@ func UpsertSetting(db *gorm.DB) gin.HandlerFunc {
 			FirstOrCreate(&setting).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
+		}
+
+		// The overload guard caches its config; apply a change immediately so
+		// the settings page does not have to wait for a restart.
+		if setting.Key == middleware.OverloadEnabledKey || setting.Key == middleware.OverloadMemoryPctKey {
+			middleware.LoadOverloadConfig(db)
 		}
 
 		c.JSON(http.StatusOK, gin.H{"data": setting})

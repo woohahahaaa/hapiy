@@ -9,15 +9,14 @@
 #   SHELL_THEME       主题色 #rrggbb，默认 #0a0202
 #   SHELL_BUNDLE_ID   bundle id，默认 dev.<APP_ID>.app
 #   SHELL_ICON        图标源 png，默认 <web|public>/public/icon-512.png
-#   SHELL_LOGO_FONT_NAME  状态页 logo 字体名，默认 Cookie
-#   SHELL_LOGO_FONT_FILE  状态页 logo 字体文件（woff2/woff/ttf/otf）。给了就
-#                     内嵌进壳（data URI），目标机器没装这个字体也长一样
 #
-# 桌面壳外观（毛玻璃背景 / 无边框顶部 / 预设地址）不看 project.sh，看项目
-# alive/woohkit.json 的 shell 块（都可选，默认都 true / 空）：
-#   "shell": { "glass": true, "frameless": true, "url": "" }
+# 桌面壳外观（毛玻璃背景 / 无边框顶部 / 顶部留白 / 预设地址）不看 project.sh，看项目
+# alive/woohkit.json 的 shell 块（都可选，默认 true / true / 8 / 空）：
+#   "shell": { "glass": true, "frameless": true, "dragHeight": 8, "url": "" }
 # glass=true：整窗 NSVisualEffectView 毛玻璃（页面半透明才看得见）；
-# frameless=true：隐藏标题栏只剩红绿灯，顶部 28px 是拖窗口区（页面点不到）；
+# frameless=true：隐藏标题栏只剩红绿灯；
+# dragHeight：无边框时顶部留给拖窗口的空白高度（px），页面从它下方开始（0=页面顶到
+# 红绿灯下面，跟旧版一样）；
 # url 填了（http(s):// 或 file://）就直接打开它，留空=打开本机服务。
 #
 # 依赖 swiftc（Xcode Command Line Tools）、lipo、sips、iconutil；产物为
@@ -39,6 +38,8 @@ BUNDLE_ID="${SHELL_BUNDLE_ID:-dev.$APP_ID.app}"
 # 外观两个开关：来自 woohkit.json 的 shell 块（kit_load_project_json 导出 1/0）
 case "$SHELL_GLASS" in 1) GLASS=true ;; *) GLASS=false ;; esac
 case "$SHELL_FRAMELESS" in 1) FRAMELESS=true ;; *) FRAMELESS=false ;; esac
+# 顶部留白高度（shell.dragHeight，px）：无边框时页面从它下方开始，留白处拖窗口。
+DRAG_HEIGHT="${SHELL_DRAG_HEIGHT:-8}"
 # 预设地址（shell.url，留空=本机服务）；转义进 Swift 字符串字面量
 APP_URL_ESC=$(printf '%s' "$SHELL_URL" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
 
@@ -54,33 +55,6 @@ command -v swiftc >/dev/null 2>&1 || {
   echo "[macapp] swiftc not found — install Xcode Command Line Tools first" >&2
   exit 1
 }
-
-# 状态页（后端没起来）的 logo 字体：把字体文件内嵌成 data URI，装没装这个
-# 字体的机器上长得一样。没给文件、文件不在、后缀不认，都只是警告：状态页
-# 退回系统字体，不影响构建。
-LOGO_FONT_NAME="${SHELL_LOGO_FONT_NAME:-Cookie}"
-LOGO_FONT_NAME_ESC=$(printf '%s' "$LOGO_FONT_NAME" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
-LOGO_FONT_FORMAT=""
-LOGO_FONT_DATA=""
-FONT_FILE="${SHELL_LOGO_FONT_FILE:-}"
-if [ -n "$FONT_FILE" ]; then
-  case "${FONT_FILE##*.}" in
-    woff2) LOGO_FONT_FORMAT=woff2 ;;
-    woff)  LOGO_FONT_FORMAT=woff ;;
-    ttf)   LOGO_FONT_FORMAT=truetype ;;
-    otf)   LOGO_FONT_FORMAT=opentype ;;
-    *)     echo "[macapp] warn: unknown logo font type '$FONT_FILE' — status page falls back to the system font" >&2 ;;
-  esac
-  if [ -n "$LOGO_FONT_FORMAT" ]; then
-    if [ -f "$FONT_FILE" ]; then
-      LOGO_FONT_DATA=$(base64 < "$FONT_FILE" | tr -d '\n')
-      echo "[macapp] embedding logo font $FONT_FILE ($LOGO_FONT_FORMAT)"
-    else
-      echo "[macapp] warn: logo font '$FONT_FILE' not found — status page falls back to the system font" >&2
-      LOGO_FONT_FORMAT=""
-    fi
-  fi
-fi
 
 # #rrggbb -> 三个十进制分量（0x 十六进制在 POSIX 算术里是标准写法）。
 hex="${THEME#\#}"
@@ -102,10 +76,8 @@ let kThemeGreen = $G
 let kThemeBlue = $B
 let kGlass = $GLASS
 let kFrameless = $FRAMELESS
+let kDragHeight = $DRAG_HEIGHT
 let kAppUrl = "$APP_URL_ESC"
-let kLogoFontName = "$LOGO_FONT_NAME_ESC"
-let kLogoFontFormat = "$LOGO_FONT_FORMAT"
-let kLogoFontData = "$LOGO_FONT_DATA"
 EOF
 cp "$KIT_DIR/shell/macapp/Shell.swift" "$WORK/main.swift"
 

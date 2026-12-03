@@ -6,6 +6,11 @@
   "state": {
     "loadingTopology": "加载转发规则数据…"
   },
+  "empty": {
+    "title": "还没有工作流",
+    "description": "先接入一个供应商，hapiy 会自动为它建好一条完整的工作流。",
+    "cta": "导入你的第一个供应商"
+  },
   "error": {
     "loadData": "加载数据失败"
   },

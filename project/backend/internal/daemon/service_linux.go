@@ -229,3 +229,21 @@ func serviceStatus() error {
 	}
 	return nil
 }
+
+// serviceRestart makes systemd exec the installed binary again, which is how a
+// freshly swapped binary takes over after an upgrade.
+func serviceRestart(quiet bool) error {
+	if !serviceInstalled() {
+		return errors.New("service: not installed (run `hapiy service install` first)")
+	}
+	if !serviceActive() {
+		return serviceStart(quiet)
+	}
+	if out, err := systemctlUser("restart", serviceLinuxUnitName); err != nil {
+		return fmt.Errorf("service: systemctl restart: %v: %s", err, out)
+	}
+	if !quiet {
+		fmt.Println("service: restarted")
+	}
+	return nil
+}

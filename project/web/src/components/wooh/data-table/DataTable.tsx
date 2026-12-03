@@ -36,6 +36,8 @@ export interface DataTableProps<T> {
   filters?: ReactNode
   actions?: ReactNode
   emptyText?: string
+  /** 空数据时整行渲染的内容，优先于 emptyText（用来放引导按钮等）。 */
+  emptyContent?: ReactNode
   onRetry?: () => void
   onRowClick?: (row: T) => void
   showPagination?: boolean
@@ -213,6 +215,7 @@ export function DataTable<T extends Record<string, unknown>>({
   filters,
   actions,
   emptyText = undefined,
+  emptyContent = undefined,
   onRetry,
   onRowClick,
   showPagination = true,
@@ -656,7 +659,7 @@ export function DataTable<T extends Record<string, unknown>>({
             {!loading && !error && data.length === 0 && (
               <tr data-slot="table-row">
                 <td colSpan={colCount} className="p-2 text-center text-xs text-muted-foreground py-8">
-                  {emptyText ?? t('dataTable.empty')}
+                  {emptyContent ?? emptyText ?? t('dataTable.empty')}
                 </td>
               </tr>
             )}

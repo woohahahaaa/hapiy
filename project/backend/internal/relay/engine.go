@@ -360,6 +360,15 @@ func (resp *RelayResponse) StreamCapturedBytes() []byte {
 	return resp.StreamCapture.Captured()
 }
 
+// StreamCaptureTruncated reports whether the captured response hit
+// StreamCaptureLimit, i.e. the log capture holds only its beginning.
+func (resp *RelayResponse) StreamCaptureTruncated() bool {
+	if resp == nil || resp.StreamCapture == nil {
+		return false
+	}
+	return resp.StreamCapture.Truncated()
+}
+
 // UsageInfo tracks token usage.
 type UsageInfo struct {
 	PromptTokens     int

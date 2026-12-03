@@ -40,6 +40,7 @@
   "status": {
     "success": "Success",
     "failed": "Error",
+    "interrupted": "Interrupted",
     "localError": "hapiy error",
     "upstreamError": "Upstream error"
   },
@@ -112,6 +113,7 @@
       "totalRequests": "Total requests",
       "successRequests": "Successful",
       "failedRequests": "Errors",
+      "interruptedRequests": "Interrupted",
       "totalTokens": "Total Tokens",
       "averageLatency": "Avg. latency",
       "successRate": "Success rate",

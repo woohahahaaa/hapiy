@@ -113,8 +113,11 @@ export function UsageStatsSection() {
   // (per-batch stats history, independent of the usage-logs table);
   // without them it returns the lifetime usage counter. The filter is
   // always rendered either way.
-  const successRate = stats && stats.totalRequests > 0
-    ? `${((stats.successCount / stats.totalRequests) * 100).toFixed(1)}%`
+  // 成功率的分母剔除「中断」（客户端断开/掐断）：它们既不算成功也不算失败，
+  // 单独有一张卡片，不该拉低成功率。
+  const settled = stats ? stats.successCount + stats.failedCount : 0
+  const successRate = stats && settled > 0
+    ? `${((stats.successCount / settled) * 100).toFixed(1)}%`
     : '-'
 
   const totalCost = stats?.totalCost ?? 0
@@ -191,6 +194,11 @@ export function UsageStatsSection() {
               icon={<AppIcon name="cancel" />}
               label={t('monitor.metrics.failedRequests')}
               value={String(stats.failedCount)}
+            />
+            <MetricCard
+              icon={<AppIcon name="warning" />}
+              label={t('monitor.metrics.interruptedRequests')}
+              value={String(stats.interruptedCount)}
             />
             <MetricCard
               icon={<AppIcon name="dns" />}

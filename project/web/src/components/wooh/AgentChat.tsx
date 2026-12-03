@@ -11,11 +11,12 @@ import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from '@/components/ui/toast'
 import { apiBaseUrl, dashboardApi, DashboardApiError } from '@/lib/dashboard-api'
-import type { ChatMessageRecord, ChatModelOption, ChatModelUsage, ChatReasoningEffort, ChatSendMode, ChatThread, ChatUIAction } from '@/lib/dashboard-api'
+import type { ChatMessageRecord, ChatModelOption, ChatModelUsage, ChatReasoningEffort, ChatSendMode, ChatStep, ChatThread, ChatUIAction } from '@/lib/dashboard-api'
 import { pickDefaultModel } from '@/lib/agent-chat'
 import { dispatchUIAction } from '@/lib/ui-actions'
-import { parseChatUIActionEvent } from '@/lib/chat-follow'
+import { parseChatStepEvent, parseChatUIActionEvent } from '@/lib/chat-follow'
 import { useAgentDock } from '@/components/wooh/agent-dock-context'
+import type { AgentSendSinks } from '@/components/wooh/AgentThread'
 
 // Actions handled by the provider page: dialogs the agent opens, plus the
 // mirror of writes it already made (navigate + refresh + show the result).
@@ -60,10 +61,12 @@ function errorMessage(error: unknown, fallback: string): string {
 // bypasses it. Rendering/state live in AgentThread (assistant-ui primitives).
 // openChatActionStream subscribes to the dashboard SSE endpoint for the
 // duration of one chat turn. A missing EventSource (old browser) simply means
-// no live following; the final response still applies every action.
+// no live following; the final response still applies every action and the
+// stored trace still has the steps.
 function openChatActionStream(
   threadId: string,
   onAction: (action: ChatUIAction) => void,
+  onStep?: (step: ChatStep) => void,
 ): EventSource | null {
   if (typeof EventSource === 'undefined') return null
   const source = new EventSource(`${apiBaseUrl}/v1/dashboard/events`, { withCredentials: true })
@@ -72,6 +75,11 @@ function openChatActionStream(
     if (!parsed || parsed.threadId !== threadId) return
     onAction(parsed.action)
   })
+  source.addEventListener('chat_step', (event) => {
+    const parsed = parseChatStepEvent((event as MessageEvent).data)
+    if (!parsed || parsed.threadId !== threadId) return
+    onStep?.(parsed.step)
+  })
   // EventSource reconnects forever on a failing endpoint; the final response
   // remains the fallback, so stop retrying.
   source.onerror = () => source.close()
@@ -79,7 +87,7 @@ function openChatActionStream(
 }
 
 export function AgentChat({ className }: { readonly className?: string }) {
-  const { t } = useTranslation('agentPanel')
+  const { t, i18n } = useTranslation('agentPanel')
   const navigate = useNavigate()
   const location = useLocation()
   const { rightCollapsed, expandRight, setWidth, isMobile, setMobilePanel } = useAgentDock()
@@ -251,7 +259,7 @@ export function AgentChat({ className }: { readonly className?: string }) {
     window.sessionStorage.setItem(CHAT_THINKING_KEY, next)
   }
 
-  const handleSend = async (text: string): Promise<string> => {
+  const handleSend = async (text: string, sinks?: AgentSendSinks): Promise<string> => {
     if (!selectedModel) throw new Error(t('selectModelFirst'))
     const directInput = direct ? { ...direct, model: selectedModel } : undefined
     let thread = activeThread
@@ -279,7 +287,7 @@ export function AgentChat({ className }: { readonly className?: string }) {
       dispatchUIAction({ type: action.type, payload: action.payload })
     }
     followRef.current?.close()
-    followRef.current = openChatActionStream(thread.id, applyAction)
+    followRef.current = openChatActionStream(thread.id, applyAction, sinks?.onStep)
     try {
       const result = await dashboardApi.sendChatMessage(thread.id, {
         content: text,
@@ -288,6 +296,8 @@ export function AgentChat({ className }: { readonly className?: string }) {
         pageContext: location.pathname,
         mode,
         reasoningEffort: thinking,
+        // The console's language picks which help document the turn carries.
+        lang: i18n.language,
       })
       // Navigating first lets a page that is not mounted yet pick the queued
       // action up when it mounts.

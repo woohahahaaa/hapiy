@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -406,14 +407,41 @@ func Relay(db *gorm.DB, engine *relay.Engine) gin.HandlerFunc {
 			writer := service.LogCapture()
 			if writer != nil {
 				writer.UpdateStreamTimings(relayReq.RequestID, firstByteMs, resp.StreamRewriteTotalMs())
-				writer.UpdateRuleNotes(relayReq.RequestID, service.RuleNotesOf(relayReq.RuleNotes, service.RuleCategoryResponse, service.RuleCategoryFailover))
 				if captured := resp.StreamCapturedBytes(); len(captured) > 0 {
 					writer.UpdateStreamBody(relayReq.RequestID, captured)
 				}
+				if resp.StreamCaptureTruncated() {
+					relayReq.RuleNotes = append(relayReq.RuleNotes, service.RuleNote{
+						Category: service.RuleCategoryResponse,
+						Rule:     "日志抓取",
+						Status:   service.RuleStatusPartial,
+						Reason:   "响应体超过抓取上限，仅保留开头（truncated）",
+					})
+				}
+				writer.UpdateRuleNotes(relayReq.RequestID, service.RuleNotesOf(relayReq.RuleNotes, service.RuleCategoryResponse, service.RuleCategoryFailover))
 			}
 		}
 
-		// Log successful request
+		// A stream the client cut short — or a request killed from the
+		// monitor — delivered no full response: the row records it as
+		// "interrupted" (neither success nor failure) and keeps the
+		// specific reason in Outcome.
+		outcome := "completed"
+		if clientDisconnected {
+			outcome = "client_disconnected"
+		}
+		if common.Global().WasKilled(requestID) {
+			outcome = "killed"
+		}
+		logStatus := "success"
+		logOutcome := ""
+		if outcome != "completed" {
+			logStatus = "interrupted"
+			logOutcome = outcome
+		}
+
+		// Log the finished request; interrupted rows carry their specific
+		// outcome.
 		useTime := int(time.Since(startTime).Milliseconds())
 		logEntry := model.Log{
 			UserID:               getString(userID),
@@ -422,7 +450,8 @@ func Relay(db *gorm.DB, engine *relay.Engine) gin.HandlerFunc {
 			ModelName:            relayReq.Model,
 			Source:               service.ResolveSourceMark(relayReq.SourceMark, relayReq.Path),
 			IsStream:             relayReq.Stream,
-			Status:               "success",
+			Status:               logStatus,
+			Outcome:              logOutcome,
 			AffinityReuse:        affinityReuse,
 			AffinityReuseParts:   affinityReuseParts,
 			AffinityAfterRewrite: affinityAfterRewrite,
@@ -481,13 +510,6 @@ func Relay(db *gorm.DB, engine *relay.Engine) gin.HandlerFunc {
 			}
 		}
 
-		outcome := "completed"
-		if clientDisconnected {
-			outcome = "client_disconnected"
-		}
-		if common.Global().WasKilled(requestID) {
-			outcome = "killed"
-		}
 		if flowStarted {
 			dashboardEventsHub.publish("request_finished", map[string]any{
 				"model":      relayReq.Model,
@@ -573,7 +595,9 @@ func handleNonStreamingResponse(c *gin.Context, resp *relay.RelayResponse, db *g
 // handleStreamingResponse forwards the SSE body and returns the elapsed
 // milliseconds from upstream headers until the first body byte (-1 when the
 // stream produced no bytes, e.g. it errored immediately), plus whether the
-// client disconnected before the stream finished.
+// client disconnected before the stream finished. The read result decides:
+// reaching upstream EOF counts as completed even when the client hung up right
+// after the final chunk (SDKs close the connection as normal teardown).
 func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestID string, db *gorm.DB) (int, bool) {
 	defer resp.Body.Close()
 
@@ -595,10 +619,6 @@ func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestI
 	var lastProgressUpdate time.Time
 	clientDisconnected := false
 	for {
-		if c.Request.Context().Err() != nil {
-			clientDisconnected = true
-			break
-		}
 		n, err := resp.Body.Read(buf)
 		if n > 0 {
 			if firstByteMs < 0 {
@@ -610,10 +630,6 @@ func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestI
 				break
 			}
 			flusher.Flush()
-			if c.Request.Context().Err() != nil {
-				clientDisconnected = true
-				break
-			}
 			captured = append(captured, buf[:n]...)
 			chunks++
 			bytesReceived += int64(n)
@@ -622,18 +638,39 @@ func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestI
 				lastProgressUpdate = time.Now()
 			}
 		}
+		// 以读取结果为准，不在写完一块之后单独检查 request context：
+		// 客户端（SDK 收尾）常在收到最后一块后立即挂断连接，多设一个
+		// 检查点就会把"完整送达后的正常关闭"误判成客户端断开。
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
+			// 真正的断开是读取失败：客户端挂断会级联取消上游请求，
+			// 读到这里就会报 context 取消；上游中途断流同样走这里。
 			if c.Request.Context().Err() != nil || errors.Is(err, context.Canceled) {
 				clientDisconnected = true
 			}
 			break
 		}
 	}
+	// 客户端拿着完整的结尾挂断的是正常收尾不是断开：SDK 收到
+	// [DONE]/finish_reason 后会立刻关连接，那一刻上游响应体还没报
+	// EOF，读取会被取消——用已送出的内容判定，而不是竞速结果。
+	if clientDisconnected && streamFinished(captured) {
+		clientDisconnected = false
+	}
 	resp.Usage = extractUsageInfo(db, captured, resp.Headers["content-type"])
 	return firstByteMs, clientDisconnected
+}
+
+// streamFinished reports whether the forwarded payload already contains the
+// upstream stream's end marker: [DONE] (OpenAI-style), a non-null
+// finish_reason, or Anthropic's stop_reason. A client that closes the
+// connection after this point missed nothing.
+func streamFinished(captured []byte) bool {
+	return bytes.Contains(captured, []byte("[DONE]")) ||
+		bytes.Contains(captured, []byte(`"finish_reason":"`)) ||
+		bytes.Contains(captured, []byte(`"stop_reason":"`))
 }
 
 func logRelayError(c *gin.Context, userID, tokenName interface{}, modelName string, providerName string, err error, startTime time.Time, req *relay.RelayRequest, upstreamURL, providerKey, providerBaseURL, origin string) {

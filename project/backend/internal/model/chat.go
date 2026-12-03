@@ -51,8 +51,12 @@ type ChatMessage struct {
 	// show where each reply came from (empty for user messages).
 	ProviderID   string    `gorm:"not null;default:''" json:"provider_id"`
 	ProviderName string    `gorm:"not null;default:''" json:"provider_name"`
-	Error        string    `gorm:"type:text" json:"error"`
-	CreatedAt    time.Time `json:"created_at"`
+	// Steps is the turn's tool-call trace as a JSON array: what the assistant
+	// looked up or changed, in order. Empty for user messages and for replies
+	// that answered without touching a tool.
+	Steps     string    `gorm:"type:text;not null;default:''" json:"steps"`
+	Error     string    `gorm:"type:text" json:"error"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 func (m *ChatMessage) BeforeCreate(tx *gorm.DB) error {

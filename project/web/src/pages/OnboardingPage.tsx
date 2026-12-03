@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
 import { AppIcon } from '@/components/wooh/AppIcon'
@@ -623,6 +623,10 @@ function DoneStep({
 export function OnboardingPage() {
   const { t } = useTranslation('onboarding')
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  // 供应商页 / 转发规则页空状态里的「导入你的第一个供应商」按钮带上 force=1：
+  // 即使之前手动跳过过首次引导，也照样进引导。
+  const force = searchParams.get('force') === '1'
   const [checking, setChecking] = useState(true)
   const [step, setStep] = useState<Step>(1)
   const [name, setName] = useState('')
@@ -660,7 +664,7 @@ export function OnboardingPage() {
     ])
       .then(([providers, settings]) => {
         if (cancelled) return
-        if (!shouldShowOnboarding(providers.total, settings)) {
+        if (!force && !shouldShowOnboarding(providers.total, settings)) {
           navigate('/', { replace: true })
           return
         }
@@ -676,7 +680,7 @@ export function OnboardingPage() {
     return () => {
       cancelled = true
     }
-  }, [navigate])
+  }, [navigate, force])
 
   const runFetch = async () => {
     const base = baseUrl.trim()

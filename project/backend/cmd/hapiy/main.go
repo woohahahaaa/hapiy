@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -25,8 +26,26 @@ import (
 	"github.com/hapiy/hapiy/internal/model"
 	"github.com/hapiy/hapiy/internal/relay"
 	"github.com/hapiy/hapiy/internal/service"
+	"github.com/hapiy/hapiy/internal/sysmem"
 	"github.com/hapiy/hapiy/internal/version"
 )
+
+// applyMemoryLimit caps the Go heap at half of the machine's physical memory.
+// Without a soft limit the runtime keeps its high-water mark for the life of
+// the process, which is what let a long-running serve reach a high footprint
+// after a very long streaming request. An explicit GOMEMLIMIT wins.
+func applyMemoryLimit() {
+	if os.Getenv("GOMEMLIMIT") != "" {
+		return
+	}
+	total := sysmem.Total()
+	if total == 0 {
+		return
+	}
+	limit := int64(total / 2)
+	debug.SetMemoryLimit(limit)
+	log.Printf("memory: soft limit %d MiB (physical %d MiB)", limit/(1024*1024), int64(total)/(1024*1024))
+}
 
 // chatGatewayURL is the loopback base the console assistant POSTs to. A
 // wildcard bind is reached through the loopback interface; any other host is
@@ -91,6 +110,8 @@ func runServe() {
 	// Load configuration
 	cfg := config.Load()
 
+	applyMemoryLimit()
+
 	encKey, err := config.LoadEncryptionKey(cfg)
 	if err != nil {
 		log.Fatalf("Failed to load encryption key: %v", err)
@@ -128,6 +149,9 @@ func runServe() {
 	if err := model.MigrateProviderEndpoints(db); err != nil {
 		log.Fatalf("Failed to migrate model endpoints: %v", err)
 	}
+
+	// The overload guard reads its thresholds from the system settings.
+	middleware.LoadOverloadConfig(db)
 	if err := model.NormalizeModelEndpoints(db); err != nil {
 		log.Fatalf("Failed to normalize model endpoints: %v", err)
 	}
@@ -299,8 +323,9 @@ func runServe() {
 	// API v1 routes
 	v1 := r.Group("/v1")
 	{
-		// Overload protection on all relay endpoints
-		v1.Use(middleware.OverloadProtection(nil))
+		// The overload guard is mounted on the relay routes below, never here:
+		// login and the rest of the dashboard must stay reachable while it is
+		// tripped, so the guard can be inspected and cleared from the browser.
 		dashboard := v1.Group("/dashboard")
 		dashboard.POST("/users/login", handler.Login(db, sessions))
 		dashboard.POST("/users/logout", handler.Logout(db, sessions))
@@ -461,6 +486,10 @@ func runServe() {
 			dashboardAuthed.POST("/update/check", updateCtl.CheckHandler())
 			dashboardAuthed.POST("/update/apply", updateCtl.ApplyHandler())
 
+			// Memory guard: state for the banner and a supervised restart.
+			dashboardAuthed.GET("/system/status", handler.SystemStatusHandler())
+			dashboardAuthed.POST("/system/restart", handler.SystemRestartHandler())
+
 			// MCP endpoint settings (设置 → 其他 → MCP)
 			dashboardAuthed.GET("/mcp", mcpserver.StatusHandler(db))
 			dashboardAuthed.PUT("/mcp", mcpserver.UpdateHandler(db))
@@ -492,6 +521,7 @@ func runServe() {
 		// registered on this group (e.g. /v1/dashboard/...) still win over
 		// this pair.
 		relayGroup := v1.Group("")
+		relayGroup.Use(middleware.OverloadProtection(nil))
 		relayGroup.Use(middleware.TokenAuth(db))
 		{
 			relayGroup.POST("/:endpoint", handler.Relay(db, engine))

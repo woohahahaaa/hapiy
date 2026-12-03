@@ -15,6 +15,7 @@ function record(
   content: string,
   createdAt: string,
   providerName = '',
+  steps = '',
 ): ChatMessageRecord {
   return {
     id,
@@ -25,9 +26,33 @@ function record(
     providerId: providerName ? 'p1' : '',
     providerName,
     error: '',
+    steps,
     createdAt,
   }
 }
+
+const previewSteps = JSON.stringify([
+  {
+    id: 's1',
+    name: 'query_logs',
+    title: '按模型、供应商、令牌、状态',
+    detail: 'from=2026-10-21T12:00status=failed',
+    status: 'ok',
+    duration_ms: 412,
+    arguments: '{"status":"failed","from":"2026-10-21T12:00:00Z"}',
+    result: '{"ok":true,"total":7,"rows":[{"provider":"Backup-GPT","status":false}]}',
+  },
+  {
+    id: 's2',
+    name: 'ui_set_provider_status',
+    title: '启用或停用供应商（渠道级开关）',
+    detail: 'name=Backup-GPT status=true',
+    status: 'ok',
+    duration_ms: 1840,
+    arguments: '{"name":"Backup-GPT","status":true}',
+    result: '{"ok":true,"provider":{"name":"Backup-GPT","status":true}}',
+  },
+])
 
 const seed: readonly ChatMessageRecord[] = [
   record('m1', 'assistant', '早上好。想看哪段时间的数据？', '2026-10-22T08:56:00Z', 'hapiy'),
@@ -38,6 +63,7 @@ const seed: readonly ChatMessageRecord[] = [
     '昨天 12:00–18:00 共 **1,284** 次请求，失败 7 次（0.54%）。失败集中在 `Backup-GPT` 这个渠道，其余正常。\n\n| 渠道 | 失败 |\n| --- | --- |\n| Backup-GPT | 7 |\n| 其他 | 0 |',
     '2026-10-22T09:02:00Z',
     'hapiy',
+    previewSteps,
   ),
 ]
 
