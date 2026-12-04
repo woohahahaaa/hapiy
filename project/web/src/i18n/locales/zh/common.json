@@ -108,7 +108,7 @@
     "upToDate": "已是最新版本v{{version}}",
     "upgrade": "升级",
     "upgradeTitle": "升级hapiy",
-    "upgradeConfirm": "将从v{{from}}升级到v{{to}}：下载并替换程序文件后后端会自动重启，大约十几秒不可用，完成后页面自动刷新。",
+    "upgradeConfirm": "将从v{{from}}升级到v{{to}}：下载并替换程序文件后后端会自动重启，大约十几秒不可用，完成后页面自动刷新。桌面版会连桌面外壳一起更新，重新打开桌面图标即为新外壳。",
     "upgradeNow": "立即升级",
     "prepare": "正在准备下载v{{version}}…",
     "downloading": "正在下载v{{version}}",

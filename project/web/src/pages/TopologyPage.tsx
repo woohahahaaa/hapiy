@@ -2324,45 +2324,50 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
           onTouchEnd={handleTouchEnd}
         >
           <Background color={topologyConfig.grid.color} gap={topologyConfig.grid.gap} size={topologyConfig.grid.size} />
-          <Panel className="topology-actions-left" position="bottom-left">
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={requestDeleteSelected}
-              title={t('toolbar.deleteSelectedTitle')}
-              aria-label={t('toolbar.deleteSelected')}
-            >
-              <AppIcon name="delete" />
-            </Button>
-          </Panel>
-          <Panel className="topology-actions" position="bottom-right">
-            <Button
-              variant={selMode ? 'default' : 'outline'}
-              size="icon"
-              onClick={() => setSelMode((v) => !v)}
-              title={selMode ? t('toolbar.boxSelectOn') : t('toolbar.boxSelect')}
-              aria-label={t('toolbar.boxSelect')}
-            >
-              <AppIcon name="rect_select" />
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={handleAddButtonClick}
-              title={t('toolbar.addNode')}
-              aria-label={t('toolbar.addNode')}
-              ref={addButtonRef}
-            >
-              <AppIcon name="add" />
-            </Button>
-            <Button variant="outline" size="icon" onClick={handleAutoLayout} title={t('toolbar.autoLayout')}>
-              <AppIcon name="auto_fix_high" />
-            </Button>
-            <Button variant="outline" size="icon" onClick={handleFitAll} title={t('toolbar.fitAll')}>
-              <AppIcon name="fullscreen" />
-            </Button>
-            <FlowColorsPanel colors={flowColors} onChange={handleFlowColorsChange} />
-          </Panel>
+          {/* 空状态引导时画布上只留引导本身：其他工具按钮全部隐藏 */}
+          {!showFirstProviderCta && (
+            <Panel className="topology-actions-left" position="bottom-left">
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={requestDeleteSelected}
+                title={t('toolbar.deleteSelectedTitle')}
+                aria-label={t('toolbar.deleteSelected')}
+              >
+                <AppIcon name="delete" />
+              </Button>
+            </Panel>
+          )}
+          {!showFirstProviderCta && (
+            <Panel className="topology-actions" position="bottom-right">
+              <Button
+                variant={selMode ? 'default' : 'outline'}
+                size="icon"
+                onClick={() => setSelMode((v) => !v)}
+                title={selMode ? t('toolbar.boxSelectOn') : t('toolbar.boxSelect')}
+                aria-label={t('toolbar.boxSelect')}
+              >
+                <AppIcon name="rect_select" />
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={handleAddButtonClick}
+                title={t('toolbar.addNode')}
+                aria-label={t('toolbar.addNode')}
+                ref={addButtonRef}
+              >
+                <AppIcon name="add" />
+              </Button>
+              <Button variant="outline" size="icon" onClick={handleAutoLayout} title={t('toolbar.autoLayout')}>
+                <AppIcon name="auto_fix_high" />
+              </Button>
+              <Button variant="outline" size="icon" onClick={handleFitAll} title={t('toolbar.fitAll')}>
+                <AppIcon name="fullscreen" />
+              </Button>
+              <FlowColorsPanel colors={flowColors} onChange={handleFlowColorsChange} />
+            </Panel>
+          )}
         </ReactFlow>
         {selMode && (
           <div
@@ -2409,8 +2414,9 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
           />
         )}
         {showFirstProviderCta && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-            <div className="pointer-events-auto flex w-full max-w-sm flex-col items-center gap-2 rounded-xl border border-border bg-background px-6 py-5 text-center shadow-sm">
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">
+            {/* 空状态只用文字 + 按钮引导：不加外框，说明文字优先单行，窗口窄了才换行 */}
+            <div className="pointer-events-auto flex flex-col items-center gap-2 text-center">
               <div className="text-sm font-medium">{t('empty.title')}</div>
               <p className="text-xs leading-5 text-muted-foreground">{t('empty.description')}</p>
               <Button size="sm" className="mt-1" onClick={() => reactNavigate('/onboarding?force=1')}>

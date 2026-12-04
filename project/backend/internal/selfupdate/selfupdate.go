@@ -205,6 +205,14 @@ func Upgrade(ctx context.Context, current, exePath, webDistDir string, progress 
 			}
 		}
 	}
+	// 桌面外壳（macOS 的 hapiy.app / Windows 的 hapiy 目录）也在同一份资产里：
+	// 装着原生外壳时一并换掉（PWA 启动器不动）。核心二进制已经换好了，外壳
+	// 失败只提示，不影响这次升级的结果。
+	if shellReplaced, shellErr := upgradeDesktopShell(stage); shellErr != nil {
+		fmt.Fprintf(os.Stderr, "selfupdate: desktop shell not upgraded: %v\n", shellErr)
+	} else if shellReplaced {
+		fmt.Fprintln(os.Stderr, "selfupdate: desktop shell replaced; relaunch the desktop app to use it")
+	}
 	return latest, true, nil
 }
 

@@ -108,7 +108,7 @@
     "upToDate": "Already up to date (v{{version}})",
     "upgrade": "Upgrade",
     "upgradeTitle": "Upgrade hapiy",
-    "upgradeConfirm": "Upgrade from v{{from}} to v{{to}}: the program files are downloaded and replaced, then the backend restarts automatically. Expect about ten seconds of downtime; the page reloads when done.",
+    "upgradeConfirm": "Upgrade from v{{from}} to v{{to}}: the program files are downloaded and replaced, then the backend restarts automatically. Expect about ten seconds of downtime; the page reloads when done. Desktop installs refresh the desktop shell too — reopen the desktop icon to use it.",
     "upgradeNow": "Upgrade now",
     "prepare": "Preparing to download v{{version}}…",
     "downloading": "Downloading v{{version}}",
