@@ -4,7 +4,9 @@
 //
 // name            规则名称（对应一个 Agent 软件类型，唯一）
 // os_paths        该软件的配置文件默认路径（windows 支持 %USERPROFILE% 等；mac 支持 ~ / $HOME）
-// json_paths      在配置文件里定位 provider / model 的 gjson 路径（这里留空=不使用 gjson 定位）
+// json_paths      在配置文件里定位 provider / model 的 gjson 路径。
+//                 provider 留空 = 平铺模型结构：文件里没有供应商层，
+//                 「管理模型」只按 model 路径读模型容器（model 必须填）
 //   models_container  object=以模型名做键；array=数组每项带 id
 // recommendations 公共配置：与请求协议 / SDK 无关的字段推荐值（弹窗里叫 common）
 //   每行：key=字段路径(必填) / scope=provider|model / action=set|skip|delete
@@ -23,7 +25,7 @@
   },
   "json_paths": {
     "provider": "",
-    "model": "",
+    "model": "models",
     "models_container": "array"
   },
   "recommendations": [

@@ -924,6 +924,11 @@ type modelEntry struct {
 // provider_path must resolve to an object map; model_path is applied to
 // each provider value. Per-provider "other fields" is the provider object
 // with its model_path key stripped.
+//
+// provider_path may be empty: some agents (WorkBuddy) keep a flat model
+// list with no provider layer. Then only model_path is read — resolved
+// straight from the document root — and the answer carries the flat model
+// list instead of providers ("flat": true, "models": [...]).
 func GetAgentConfigFileModels(db *gorm.DB, key []byte) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var row model.AgentConfigFile
@@ -941,26 +946,38 @@ func GetAgentConfigFileModels(db *gorm.DB, key []byte) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		if strings.TrimSpace(jpaths.Provider) == "" || strings.TrimSpace(jpaths.Model) == "" {
-			respondError(c, http.StatusBadRequest, "AGENT_TYPE_JSON_PATHS_UNCONFIGURED_DETAIL", "该软件类型尚未配置 JSON 路径，请先在「接管 Agent」中填写 provider/model gjson")
+		if strings.TrimSpace(jpaths.Model) == "" {
+			respondError(c, http.StatusBadRequest, "AGENT_TYPE_JSON_PATHS_UNCONFIGURED_DETAIL", "该软件类型尚未配置 JSON 路径，请先在「接管 Agent」中填写 model gjson")
 			return
 		}
+		// 平铺模型结构（provider 路径留空）：文件里没有供应商层，只读模型。
+		flat := strings.TrimSpace(jpaths.Provider) == ""
 		content, err := readAgentConfigFileContent(&row, key)
 		if err != nil {
 			respondErrorWithParams(c, http.StatusBadRequest, "READ_FAILED", "读取失败: "+err.Error(), gin.H{"error": err.Error()})
 			return
 		}
-		// YAML 文件先转成 JSON 视图，parseAgentModels 的 gjson 逻辑照旧。
+		// YAML 文件先转成 JSON 视图，gjson 逻辑照旧。
 		view, verr := configJSONView(content, row.Path)
 		if verr != nil {
 			respondErrorWithParams(c, http.StatusBadRequest, "CONFIG_PARSE_FAILED", "解析配置失败: "+verr.Error(), gin.H{"error": verr.Error()})
 			return
 		}
-		// YAML 文件可能还没有 llm-pi-ai 条目（dsh 首次配置前的正常状态）：
-		// 路径未命中时给空列表，用户仍可进入托管同步把条目建出来。JSON 侧
-		// 路径未命中通常意味着规则配错，保持报错。
-		var providers []modelSummary
-		if isYAMLConfigPath(row.Path) && !gjson.GetBytes(view, jpaths.Provider).Exists() {
+		providers := []modelSummary{}
+		flatModels := []modelEntry{}
+		// YAML 文件可能还没有对应条目（dsh 首次配置前的正常状态）：路径未命中
+		// 时给空列表，用户仍可进入托管同步把条目建出来。JSON 侧路径未命中
+		// 通常意味着规则配错，保持报错。
+		if flat {
+			if isYAMLConfigPath(row.Path) && !gjson.GetBytes(view, jpaths.Model).Exists() {
+				flatModels = []modelEntry{}
+			} else if sub := gjson.GetBytes(view, jpaths.Model); sub.Exists() {
+				flatModels = collectModels(sub)
+			} else {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("模型路径 %q 在配置文件中未命中", jpaths.Model)})
+				return
+			}
+		} else if isYAMLConfigPath(row.Path) && !gjson.GetBytes(view, jpaths.Provider).Exists() {
 			providers = []modelSummary{}
 		} else {
 			providers, err = parseAgentModels(string(view), jpaths.Provider, jpaths.Model)
@@ -972,16 +989,19 @@ func GetAgentConfigFileModels(db *gorm.DB, key []byte) gin.HandlerFunc {
 		recs, _ := rule.GetRecommendations()
 		protocols, _ := rule.GetProtocols()
 		mif, _ := rule.GetModelInfoFields()
-		c.JSON(http.StatusOK, gin.H{
-			"data": gin.H{
-				"agent_type":        row.AgentType,
-				"providers":         providers,
-				"recommendations":   recs,
-				"protocols":         protocols,
-				"model_info_fields": mif,
-				"json_paths":        jpaths,
-			},
-		})
+		data := gin.H{
+			"agent_type":        row.AgentType,
+			"flat":              flat,
+			"providers":         providers,
+			"recommendations":   recs,
+			"protocols":         protocols,
+			"model_info_fields": mif,
+			"json_paths":        jpaths,
+		}
+		if flat {
+			data["models"] = flatModels
+		}
+		c.JSON(http.StatusOK, gin.H{"data": data})
 	}
 }
 

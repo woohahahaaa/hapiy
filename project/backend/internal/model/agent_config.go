@@ -899,9 +899,13 @@ var builtinAgentRules = []struct {
 		// 每项一个模型，字段 id/name/vendor/apiKey/maxInputTokens/maxOutputTokens/
 		// url/supportsToolCall/supportsImages/supportsReasoning；url 必须是完整
 		// 路径且一般以 /chat/completions 结尾。可选顶层 availableModels 控制
-		// 下拉列表。现有引擎按「provider 对象 + models 子树」设计，平铺数组
-		// 不直接适配，json_paths 留空，仅保留官方字段参考。
-		JsonPaths:       AgentJsonPaths{},
+		// 下拉列表。文件里没有 provider 层 —— provider 路径留空表示平铺模型
+		// 结构：读取端只按 model 路径读模型容器，不解析供应商；model 直接
+		// 指向平铺的 models 数组。
+		JsonPaths: AgentJsonPaths{
+			Model:           `models`,
+			ModelsContainer: "array",
+		},
 		Recommendations: workBuddyRecommendations,
 		ModelInfoFields: AgentModelInfoFieldPaths{
 			// models[] 单项直接就是模型配置：四个字段写在该模型对象里。
