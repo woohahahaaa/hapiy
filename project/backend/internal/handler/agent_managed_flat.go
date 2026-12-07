@@ -151,11 +151,9 @@ func (d *flatDoc) replace(entries []flatEntry) {
 	if wasObject {
 		m := make(map[string]any, len(entries))
 		for _, e := range entries {
-			id := e.ID
-			if v, ok := e.Cfg["id"].(string); ok && strings.TrimSpace(v) != "" {
-				id = strings.TrimSpace(v)
-			}
-			m[id] = e.Cfg
+			// 对象容器的键就是身份：用解析出来的 e.ID（对象形状下来自键名）
+			// 写回，避免条目里恰好带 id 字段时把键改名。
+			m[e.ID] = e.Cfg
 		}
 		next = m
 	} else {

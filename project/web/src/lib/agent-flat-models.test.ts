@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentModelSummary } from '@/lib/dashboard-api'
 import {
   deleteFlatModelFromContent,
+  flatModelVendor,
   flatModelsFromContent,
   renameFlatModelInContent,
   wrapFlatModel,
@@ -91,5 +92,12 @@ describe('flat model helpers', () => {
     const edited = JSON.stringify({ id: 'c' })
     const out = JSON.parse(wrapFlatModel('c', edited, summaryOf(), bareArray))
     expect(out.map((m: { id: string }) => m.id)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('reads the ownership marker from the vendor field', () => {
+    expect(flatModelVendor({ vendor: 'hapiying-C' })).toBe('hapiying-C')
+    expect(flatModelVendor({ vendor: '  ' })).toBe('')
+    expect(flatModelVendor({ vendor: 7 })).toBe('')
+    expect(flatModelVendor(null)).toBe('')
   })
 })

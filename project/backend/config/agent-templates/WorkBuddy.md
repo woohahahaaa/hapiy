@@ -72,7 +72,7 @@ WorkBuddy 模板字段与官方吻合度较高，主要问题如下：
 `input_types` 映射到 `supportsImages`(bool)、`thinking_levels` 映射到 `supportsReasoning`(bool)——官方 `input_types` 概念上是数组（text/image），这里用 bool 简化。属于系统统一读取模型信息的设计取舍，不算乱写，但会丢失「支持哪些输入类型」的细节。
 
 ### 4. 必填性（已按腾讯云官方字段表核对）
-腾讯云官方字段表明确：**仅 `id` 必填**，`name` / `vendor` / `apiKey` / `url` 均标"否"（非必填，因覆盖内置模型时不必重填）。本项目模板有意偏离官方字段表：`url` 与 `apiKey` 标 `required=true` —— 前者是自定义模型接入必需（且须是完整 `/chat/completions` 路径），后者与 opencode/openclaw 的 apiKey 口径一致；注意 WorkBuddy 是平铺模型结构（没有任何 provider 层），规则的 `json_paths.provider` 因此留空：读取端见到 provider 留空只读模型容器（`model: "models"`，文件是裸数组时自动回退到根数组），不解析供应商。`apiKeyFieldFor` 只扫描 provider 级推荐，因此该标记当前只作文档/字段追踪，不参与托管生成（平铺结构的托管同步暂不支持）。`name` / `maxInputTokens` / `maxOutputTokens` / `supportsToolCall` / `supportsImages` / `supportsReasoning` 仍为 false。
+腾讯云官方字段表明确：**仅 `id` 必填**，`name` / `vendor` / `apiKey` / `url` 均标"否"（非必填，因覆盖内置模型时不必重填）。本项目模板有意偏离官方字段表：`url` 与 `apiKey` 标 `required=true` —— 前者是自定义模型接入必需（且须是完整 `/chat/completions` 路径），后者与 opencode/openclaw 的 apiKey 口径一致；注意 WorkBuddy 是平铺模型结构（没有任何 provider 层），规则的 `json_paths.provider` 因此留空：读取端见到 provider 留空只读模型容器（`model: "models"`，文件是裸数组时自动回退到根数组），不解析供应商；托管同步也按这个结构写——每个模型一条条目，`url` = 系统BaseURL + endpoint、`apiKey` = 所选令牌，并用 `vendor` 字段写入归属块名（行名+后缀）作为认领标记。`apiKeyFieldFor` 只扫描 provider 级推荐，因此模板里的 required 标记只作文档/字段追踪，不参与托管生成。`name` / `maxInputTokens` / `maxOutputTokens` / `supportsToolCall` / `supportsImages` / `supportsReasoning` 仍为 false。
 
 ### 5. `supportsToolCall` 描述（与现状一致）
 现描述为「是否支持工具调用」，未给推荐值（不干预）；原"推荐开启"的表述已不存在，不再与 recommended `null` 矛盾。
