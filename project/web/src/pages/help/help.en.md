@@ -295,7 +295,7 @@ The "Takeover Config Files" page manages the config file records:
 1. Click "Take over a new config file", fill in a record name, pick the software type and the connection method:
    - **Local**: pick the OS (Windows/Mac/other), fill in the path — "Sync preset Agent info" fills in the default path — and the file is checked for existence as you type;
    - **SSH**: host, account, password or private key (a jump host is supported) and the remote path; "Test SSH read/write" verifies connect, read and write.
-2. After saving, "Edit config file" opens the file content right in the browser — JSON-family files are validated and re-indented on save, YAML/TOML and friends are saved verbatim; all keep version history. "Manage models" (the software type needs provider/model paths; both JSON and YAML work) adjusts model fields in bulk from the official recommendations, diffs them and applies.
+2. After saving, "Edit config file" opens the file content right in the browser — JSON-family files are validated and re-indented on save, YAML/TOML and friends are saved verbatim; all keep version history. "Manage models" (the software type needs a model path; both JSON and YAML work. An empty provider path means a flat model structure — WorkBuddy, for instance — and only the model list is listed and edited) adjusts model fields in bulk from the official recommendations, diffs them and applies.
 3. To make that Agent use hapiy, open "Manage models" and "Add managed provider": choose the rule, pick the token created on the Tokens page, and hapiy generates the access config containing the hapiy address and token; "Sync to config file" writes it back.
 
 ### Sidebar entry
