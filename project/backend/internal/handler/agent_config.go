@@ -969,13 +969,21 @@ func GetAgentConfigFileModels(db *gorm.DB, key []byte) gin.HandlerFunc {
 		// 时给空列表，用户仍可进入托管同步把条目建出来。JSON 侧路径未命中
 		// 通常意味着规则配错，保持报错。
 		if flat {
-			if isYAMLConfigPath(row.Path) && !gjson.GetBytes(view, jpaths.Model).Exists() {
+			switch {
+			case isYAMLConfigPath(row.Path) && !gjson.GetBytes(view, jpaths.Model).Exists():
 				flatModels = []modelEntry{}
-			} else if sub := gjson.GetBytes(view, jpaths.Model); sub.Exists() {
-				flatModels = collectModels(sub)
-			} else {
-				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("模型路径 %q 在配置文件中未命中", jpaths.Model)})
-				return
+			default:
+				if sub := gjson.GetBytes(view, jpaths.Model); sub.Exists() {
+					flatModels = collectModels(sub)
+				} else if root := gjson.ParseBytes(view); root.IsArray() {
+					// 裸数组文件：有些平铺结构的 agent（WorkBuddy 当前版本）
+					// 直接把模型数组写在文件根，没有 models 包裹层；路径未
+					// 命中而根是数组时，模型容器就是根数组。
+					flatModels = collectModels(root)
+				} else {
+					c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("模型路径 %q 在配置文件中未命中", jpaths.Model)})
+					return
+				}
 			}
 		} else if isYAMLConfigPath(row.Path) && !gjson.GetBytes(view, jpaths.Provider).Exists() {
 			providers = []modelSummary{}

@@ -901,7 +901,8 @@ var builtinAgentRules = []struct {
 		// 路径且一般以 /chat/completions 结尾。可选顶层 availableModels 控制
 		// 下拉列表。文件里没有 provider 层 —— provider 路径留空表示平铺模型
 		// 结构：读取端只按 model 路径读模型容器，不解析供应商；model 直接
-		// 指向平铺的 models 数组。
+		// 指向平铺的 models 数组（当前版本直接写顶层裸数组时，路径未命中
+		// 会自动回退到文件根数组）。
 		JsonPaths: AgentJsonPaths{
 			Model:           `models`,
 			ModelsContainer: "array",

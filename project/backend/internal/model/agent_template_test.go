@@ -20,6 +20,42 @@ func TestLoadAgentTemplate(t *testing.T) {
 	}
 }
 
+// TestWorkBuddyTemplateIsFlatModelStructure 守护 WorkBuddy 的规则戴着
+// 「平铺模型结构」的语义：provider 路径必须留空（文件里没有供应商层），
+// model 路径必须指向模型容器，容器形状是数组。文件模板与 Go 内建模板
+// 必须一致，否则启动时的种子合并会把两者来回覆盖。
+func TestWorkBuddyTemplateIsFlatModelStructure(t *testing.T) {
+	assertFlat := func(t *testing.T, name string, jp AgentJsonPaths) {
+		t.Helper()
+		if strings.TrimSpace(jp.Provider) != "" {
+			t.Fatalf("%s: flat model structure must keep the provider path empty, got %q", name, jp.Provider)
+		}
+		if strings.TrimSpace(jp.Model) == "" {
+			t.Fatalf("%s: model path must point at the flat model container", name)
+		}
+		if jp.ModelsContainer != "array" {
+			t.Fatalf("%s: models_container must be array, got %q", name, jp.ModelsContainer)
+		}
+	}
+	tmpl, ok := LoadAgentTemplate("WorkBuddy")
+	if !ok {
+		t.Fatal("WorkBuddy template not found")
+	}
+	assertFlat(t, "template file", tmpl.JsonPaths)
+
+	found := false
+	for _, b := range ListBuiltinTemplates() {
+		if b.Name != "WorkBuddy" {
+			continue
+		}
+		found = true
+		assertFlat(t, "builtin", b.JsonPaths)
+	}
+	if !found {
+		t.Fatal("WorkBuddy builtin template not found")
+	}
+}
+
 // TestEveryAgentProtocolsMatchSdkDriver 守护「每个 agent 默认规则的多 SDK 问题」：
 // 凡是 provider 级推荐声明了协议/SDK 驱动字段（api/npm/wire_api 等），该 agent
 // 必须有按 endpoint 关键词归类的 protocols —— 否则不同 endpoint 会拿到完全相同的

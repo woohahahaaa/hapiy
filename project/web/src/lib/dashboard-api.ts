@@ -1149,7 +1149,11 @@ export type AgentModelProvider = {
 
 export type AgentModelSummary = {
   readonly agent_type: string
+  /** 平铺模型结构（provider 路径留空）：providers 为空，模型直接列在 models。 */
+  readonly flat: boolean
   readonly providers: readonly AgentModelProvider[]
+  /** 平铺结构的模型列表（flat=false 时为空数组）。 */
+  readonly models: readonly AgentModelEntry[]
   readonly recommendations: readonly AgentRecommendation[]
   readonly protocols: readonly AgentProtocol[]
   readonly model_info_fields: AgentModelInfoFieldPaths
@@ -2791,8 +2795,10 @@ function parseAgentModelSummary(value: unknown): AgentModelSummary {
   const recs = Array.isArray(value.recommendations) ? value.recommendations : []
   const protocols = Array.isArray(value.protocols) ? value.protocols : []
   const mif = isRecord(value.model_info_fields) ? value.model_info_fields : {}
+  const flatModels = Array.isArray(value.models) ? value.models : []
   return {
     agent_type: typeof value.agent_type === 'string' ? value.agent_type : '',
+    flat: value.flat === true,
     providers: providers.map((raw) => {
       if (!isRecord(raw)) return { provider_id: '', other_fields: null, models: [] }
       const models = Array.isArray(raw.models) ? raw.models : []
@@ -2806,6 +2812,13 @@ function parseAgentModelSummary(value: unknown): AgentModelSummary {
             config: m.config ?? null,
           }
         }),
+      }
+    }),
+    models: flatModels.map((m) => {
+      if (!isRecord(m)) return { id: '', config: null }
+      return {
+        id: typeof m.id === 'string' ? m.id : '',
+        config: m.config ?? null,
       }
     }),
     recommendations: recs.map(parseAgentRecommendation),
