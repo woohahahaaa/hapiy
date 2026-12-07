@@ -2327,7 +2327,7 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     const pending = pendingProviderRef.current
     if (!pending || loading || !tp || providers === null) return
     pendingProviderRef.current = null
-    applyPendingProvider(pending)
+    void applyPendingProvider(pending)
   }, [loading, tp, providers, applyPendingProvider])
 
   if (loading) {
