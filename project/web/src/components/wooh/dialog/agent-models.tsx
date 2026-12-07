@@ -26,6 +26,7 @@ import { dashboardApi } from '@/lib/dashboard-api'
 import type {
   AgentConfigFile,
   AgentModelConfigSources,
+  AgentModelEntry,
   AgentModelProvider,
   AgentModelSummary,
   AgentProtocol,
@@ -240,15 +241,36 @@ const [error, setError] = useState<string | null>(null)
     [workingProviders, managedBlockNames],
   )
 
+  // 平铺模型结构（WorkBuddy 等）：接管规则的 provider 路径留空——文件里没有
+  // 供应商层。这种文件只管理「模型列表」：左栏（供应商 / 托管）整体不渲染，
+  // 模型直接列在中栏、右侧单模型片段。
+  const flatFile = summary?.flat === true
+
+  // workingFlatModels: 平铺结构当前展示的模型列表。有暂存修改时以 liveContent
+  // 工作副本为准（改名 / 删除 / 编辑先落在这里），否则用后端返回的 summary。
+  const workingFlatModels = useMemo<readonly AgentModelEntry[]>(() => {
+    if (!flatFile) return []
+    if (liveContent === null) return summary?.models ?? []
+    const parsed = flatModelsFromContent(liveContent, summary?.json_paths.model ?? '')
+    return parsed ?? summary?.models ?? []
+  }, [flatFile, liveContent, summary])
+
   // Re-select the first provider/model whenever the working provider set
   // changes (deletions/renames staged in liveContent reflect here). The
   // Managed selection is entirely separate and never auto-selected; while the
   // managed panel is showing we must not pull a normal provider back into
   // the right pane either (its data may still be loading).
   useEffect(() => {
-    const working = normalProviders
     if (selectedManaged) return
     if (activePanel === 'managed') return
+    if (flatFile) {
+      // 平铺结构：没有供应商可选，只维持模型选中。
+      if (selectedModelId && workingFlatModels.some((m) => m.id === selectedModelId)) return
+      if (selectedProviderId !== null) setSelectedProviderId(null)
+      setSelectedModelId(workingFlatModels[0]?.id ?? null)
+      return
+    }
+    const working = normalProviders
     if (
       selectedProviderId &&
       working.some((p) => p.provider_id === selectedProviderId)
@@ -262,7 +284,7 @@ const [error, setError] = useState<string | null>(null)
     setSelectedProviderId(first?.provider_id ?? null)
     setSelectedModelId(first?.models[0]?.id ?? null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalProviders, selectedProviderId, selectedModelId, selectedManaged, activePanel])
+  }, [flatFile, workingFlatModels, normalProviders, selectedProviderId, selectedModelId, selectedManaged, activePanel])
 
   // The managed view backing the current selection: { view, group }.
   const selectedManagedGroup = useMemo<{ view: ManagedProviderView; group: ManagedGroupView } | null>(() => {
@@ -284,6 +306,12 @@ const [error, setError] = useState<string | null>(null)
     if (!selectedModelId) return null
     return selectedProvider.models.find((m) => m.id === selectedModelId) ?? null
   }, [selectedProvider, selectedModelId])
+
+  // 平铺结构选中的模型（供应商模式下恒为 null）。
+  const selectedFlatModel = useMemo(
+    () => (flatFile ? workingFlatModels.find((m) => m.id === selectedModelId) ?? null : null),
+    [flatFile, workingFlatModels, selectedModelId],
+  )
 
   const providerRecs = useMemo(
     () => (summary?.recommendations ?? []).filter((r) => r.scope === 'provider'),
@@ -360,6 +388,7 @@ for (const p of summary?.providers ?? []) {
   // "使用推荐值" (row or header) or edits the JSON, at which point we
   // hand them a working copy stored in liveContent.
   const activeProviderValue = useMemo(() => {
+    if (flatFile) return undefined
     if (liveContent === null) return selectedProvider?.other_fields
     const extracted = extractFromLiveContent(
       liveContent,
@@ -369,8 +398,9 @@ for (const p of summary?.providers ?? []) {
       'provider',
     )
     return extracted ?? selectedProvider?.other_fields
-  }, [liveContent, selectedProvider, selectedProviderId, selectedModelId, summary])
+  }, [flatFile, liveContent, selectedProvider, selectedProviderId, selectedModelId, summary])
   const activeModelValue = useMemo(() => {
+    if (flatFile) return selectedFlatModel?.config
     if (liveContent === null) return selectedModel?.config
     const extracted = extractFromLiveContent(
       liveContent,
@@ -380,7 +410,7 @@ for (const p of summary?.providers ?? []) {
       'model',
     )
     return extracted ?? selectedModel?.config
-  }, [liveContent, selectedModel, selectedProviderId, selectedModelId, summary])
+  }, [flatFile, selectedFlatModel, liveContent, selectedModel, selectedProviderId, selectedModelId, summary])
 
   // activeValueForModel reads the active value for the given model id — used
   // to render the merged provider + all models preview on the right side.
@@ -464,6 +494,12 @@ for (const p of summary?.providers ?? []) {
     return focusLineForKey(currentEditableProviderValue, selectedModelId, format)
   }, [selectedModelId, currentEditableProviderValue, format])
 
+  // flatModelText: 平铺结构右侧编辑框显示的选中模型片段。
+  const flatModelText = useMemo(
+    () => (selectedFlatModel ? stringifyConfigValue(selectedFlatModel.config, format) : ''),
+    [selectedFlatModel, format],
+  )
+
   // 托管供应商：与普通供应商一致的滚动/高亮联动，仅只读。
   const managedPreviewText = useMemo(
     () => (selectedManagedGroup ? stringifyConfigValue(selectedManagedGroup.group.generated, format) : ''),
@@ -475,8 +511,8 @@ for (const p of summary?.providers ?? []) {
   }, [selectedManagedModelId, selectedManagedGroup, managedPreviewText, format])
 
   const providerDiff = useMemo(
-    () => computeDiff(activeProviderValue, effectiveProviderRecs),
-    [activeProviderValue, effectiveProviderRecs],
+    () => (flatFile ? [] : computeDiff(activeProviderValue, effectiveProviderRecs)),
+    [flatFile, activeProviderValue, effectiveProviderRecs],
   )
   const modelDiff = useMemo(
     () => computeDiff(activeModelValue, effectiveModelRecs),
@@ -889,6 +925,49 @@ for (const p of summary?.providers ?? []) {
     }
   }
 
+  // 平铺结构（provider 路径留空）的模型改名 / 删除 / 编辑：和供应商模式
+  // 一样先落进 liveContent 工作副本，点底部「保存」才写盘。
+  const handleRenameFlatModel = (oldId: string, newId: string) => {
+    const target = newId.trim()
+    if (!target || target === oldId || !summary) return
+    const base = liveContent ?? rawContent ?? JSON.stringify(
+      setFlatContainer({}, summary.json_paths.model ?? '', workingFlatModels.map((m) => m.config)),
+      null,
+      2,
+    )
+    try {
+      exitDiffPreview()
+      setLiveContent(renameFlatModelInContent(base, summary.json_paths.model ?? '', oldId, target))
+      toast(t('toast.renamePreviewModel'))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('errors.renameFailed'))
+    }
+  }
+
+  const handleDeleteFlatModel = (modelId: string) => {
+    if (!summary) return
+    const base = liveContent ?? rawContent ?? JSON.stringify(
+      setFlatContainer({}, summary.json_paths.model ?? '', workingFlatModels.map((m) => m.config)),
+      null,
+      2,
+    )
+    try {
+      exitDiffPreview()
+      setLiveContent(deleteFlatModelFromContent(base, summary.json_paths.model ?? '', modelId))
+      toast(t('toast.deletePreviewModel'))
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('errors.deleteFailed'))
+    }
+  }
+
+  const handleEditFlatModel = (text: string) => {
+    if (!summary || !selectedModelId) return
+    if (text === flatModelText) return
+    exitDiffPreview()
+    setDiffJumpLine(null)
+    setLiveContent(wrapFlatModel(selectedModelId, text, summary, liveContent ?? rawContent))
+  }
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -911,7 +990,9 @@ for (const p of summary?.providers ?? []) {
           </div>
         </DialogHeader>
 
-        {/* 顶部分栏：非托管供应商 / 托管供应商 */}
+        {/* 顶部分栏：非托管供应商 / 托管供应商。平铺模型结构没有供应商层，
+            两个分栏都不适用，整条隐藏（见 flatFile）。 */}
+        {!flatFile && (
         <div className="flex shrink-0 items-center gap-1 border-b border-border bg-muted/20 px-4">
           {(['normal', 'managed'] as const).map((key) => (
             <button
@@ -933,13 +1014,21 @@ for (const p of summary?.providers ?? []) {
             </button>
           ))}
         </div>
+        )}
 
         {hasPendingPreview && (
           <PreviewBanner applied={pendingChangeCount} />
         )}
 
-        <div className="grid min-h-0 flex-1 grid-cols-[22%_25%_minmax(0,1fr)] divide-x divide-border">
-{/* Left: 非托管供应商 (normal panel) / 托管供应商 (managed panel) */}
+        <div
+          className={
+            'grid min-h-0 flex-1 divide-x divide-border ' +
+            (flatFile ? 'grid-cols-[35%_minmax(0,1fr)]' : 'grid-cols-[22%_25%_minmax(0,1fr)]')
+          }
+        >
+{/* Left: 非托管供应商 (normal panel) / 托管供应商 (managed panel)。
+    平铺模型结构没有供应商层，整栏不渲染。 */}
+        {!flatFile && (
         <div className="flex min-h-0 flex-col">
           {activePanel === 'normal' ? (
             <>
@@ -1158,12 +1247,42 @@ for (const p of summary?.providers ?? []) {
             </>
           )}
         </div>
+        )}
 
-          {/* Middle: models list only */}
+          {/* Middle: models list only。平铺结构（flatFile）时它就是左栏：
+              列出全部模型，选中即看右侧片段。 */}
           <div className="flex min-h-0 flex-col">
             <ColumnHeader>{t('columns.models')}</ColumnHeader>
             <div className="flex-1 overflow-y-auto p-0">
-              {activePanel === 'managed' && !selectedManagedGroup ? (
+              {flatFile ? (
+                workingFlatModels.length === 0 ? (
+                  <Placeholder>{t('placeholder.noFlatModels')}</Placeholder>
+                ) : (
+                  workingFlatModels.map((m) => (
+                    <ModelRow
+                      key={m.id}
+                      name={m.id}
+                      info={null}
+                      selected={selectedModelId === m.id}
+                      onClick={() => setSelectedModelId(m.id)}
+                      actions={
+                        yamlFile ? null : (
+                          <RowMenu
+                            items={[
+                              { key: 'rename', label: t('menu.rename'), icon: 'edit' },
+                              { key: 'delete', label: t('common:action.delete'), icon: 'delete', destructive: true },
+                            ]}
+                            onSelect={(k) => {
+                              if (k === 'rename') setRenamingModel({ providerId: '', modelId: m.id })
+                              else setConfirmingDeleteModel({ providerId: '', modelId: m.id })
+                            }}
+                          />
+                        )
+                      }
+                    />
+                  ))
+                )
+              ) : activePanel === 'managed' && !selectedManagedGroup ? (
                 <Placeholder>
                   {managedLoading ? t('common:state.loading') : t('placeholder.noManagedSelected')}
                 </Placeholder>
@@ -1224,7 +1343,9 @@ for (const p of summary?.providers ?? []) {
               <span>
                 {diffPreviewing
                   ? t('toolbar.previewDiff')
-                  : t(yamlFile ? 'columns.providerYaml' : 'columns.providerJson')}
+                  : flatFile
+                    ? t(yamlFile ? 'columns.modelYaml' : 'columns.modelJson')
+                    : t(yamlFile ? 'columns.providerYaml' : 'columns.providerJson')}
               </span>
             </ColumnHeader>
             <div className="min-h-0 flex-1 overflow-hidden p-0">
@@ -1240,6 +1361,28 @@ for (const p of summary?.providers ?? []) {
                     setDiffPreviewing(false)
                   }}
                 />
+              ) : flatFile ? (
+                // 平铺结构：右侧就是选中模型自己的配置片段（url / apiKey /
+                // 能力位都在这一层），没有供应商块可显示。
+                selectedFlatModel ? (
+                  yamlFile ? (
+                    <JsonEditor
+                      value={flatModelText}
+                      format={format}
+                      focusLine={diffJumpLine}
+                      readonly
+                    />
+                  ) : (
+                    <JsonEditor
+                      value={flatModelText}
+                      format={format}
+                      focusLine={diffJumpLine}
+                      onChange={handleEditFlatModel}
+                    />
+                  )
+                ) : (
+                  <Placeholder>{t('placeholder.noModelSelected')}</Placeholder>
+                )
               ) : selectedManagedGroup ? (
                 selectedManagedGroup.group.pending && selectedManagedGroup.group.file_provider != null ? (
                   // 托管分组未同步：默认显示「生成（新） vs 文件实际（旧）」差异，
@@ -1453,7 +1596,10 @@ for (const p of summary?.providers ?? []) {
           }}
           title={t('confirm.renameModelTitle')}
           onConfirm={(newName) => {
-            if (renamingModel) handleRenameModel(renamingModel.providerId, renamingModel.modelId, newName)
+            if (renamingModel) {
+              if (flatFile) handleRenameFlatModel(renamingModel.modelId, newName)
+              else handleRenameModel(renamingModel.providerId, renamingModel.modelId, newName)
+            }
             setRenamingModel(null)
           }}
         />
@@ -1467,7 +1613,10 @@ for (const p of summary?.providers ?? []) {
           title={t('confirm.deleteModelTitle')}
           description={t('confirm.deleteModelDescription', { name: confirmingDeleteModel?.modelId ?? '' })}
           onConfirm={() => {
-            if (confirmingDeleteModel) handleDeleteModel(confirmingDeleteModel.providerId, confirmingDeleteModel.modelId)
+            if (confirmingDeleteModel) {
+              if (flatFile) handleDeleteFlatModel(confirmingDeleteModel.modelId)
+              else handleDeleteModel(confirmingDeleteModel.providerId, confirmingDeleteModel.modelId)
+            }
             setConfirmingDeleteModel(null)
           }}
         />
@@ -2055,6 +2204,163 @@ function deleteModelFromContent(content: string, providerId: string, modelId: st
   if (!(modelId in map)) throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: modelId }))
   delete map[modelId]
   return JSON.stringify(parsed)
+}
+
+// ── 平铺模型结构（接管规则 provider 路径留空）的读写辅助 ──
+// 规则里的 model 路径把模型容器指到文件里的位置；路径未命中而文件根是数组
+// （WorkBuddy 当前版本直接写顶层数组）时，容器就是根数组。
+
+function flatContainerSegments(modelPath: string): readonly string[] {
+  const trimmed = (modelPath ?? '').trim()
+  if (trimmed === '' || trimmed === '@this') return []
+  return trimmed.split('.').filter((s) => s !== '')
+}
+
+function flatModelsContainer(parsed: unknown, modelPath: string): unknown {
+  let cur: unknown = parsed
+  for (const seg of flatContainerSegments(modelPath)) {
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) {
+      cur = undefined
+      break
+    }
+    cur = (cur as Record<string, unknown>)[seg]
+  }
+  // 裸数组文件：路径未命中但根是数组 → 容器就是根数组。
+  if ((cur === undefined || cur === null) && Array.isArray(parsed)) return parsed
+  return cur
+}
+
+// setFlatContainer 把容器写回 model 路径；路径为空（容器就是文件根）
+// 时直接返回容器本身。
+function setFlatContainer(root: unknown, modelPath: string, container: unknown): unknown {
+  const segs = flatContainerSegments(modelPath)
+  if (segs.length === 0) return container
+  const base: Record<string, unknown> = isRecord(root) ? root : {}
+  let cur = base
+  for (let i = 0; i < segs.length - 1; i++) {
+    const next = cur[segs[i]]
+    if (!isRecord(next)) cur[segs[i]] = {}
+    cur = cur[segs[i]] as Record<string, unknown>
+  }
+  cur[segs[segs.length - 1]] = container
+  return base
+}
+
+function flatModelId(item: unknown, index: number): string {
+  if (isRecord(item)) {
+    if (typeof item.id === 'string' && item.id !== '') return item.id
+    if (typeof item.name === 'string' && item.name !== '') return item.name
+  }
+  return String(index)
+}
+
+// flatModelsFromContent 从整份文件内容解出平铺模型列表；容器形状不可识别
+// 时返回 null（调用方退回后端 summary）。
+function flatModelsFromContent(content: string, modelPath: string): readonly AgentModelEntry[] | null {
+  try {
+    const parsed = JSON.parse(stripJsoncComments(content)) as unknown
+    const container = flatModelsContainer(parsed, modelPath)
+    if (Array.isArray(container)) {
+      return container.map((item, i) => ({ id: flatModelId(item, i), config: item }))
+    }
+    if (isRecord(container)) {
+      return Object.entries(container).map(([id, cfg]) => ({ id, config: cfg }))
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function renameFlatModelInContent(content: string, modelPath: string, oldId: string, newId: string): string {
+  const parsed = JSON.parse(stripJsoncComments(content)) as unknown
+  const container = flatModelsContainer(parsed, modelPath)
+  if (Array.isArray(container)) {
+    const idx = container.findIndex((m, i) => flatModelId(m, i) === oldId)
+    if (idx < 0) throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: oldId }))
+    let target = container[idx]
+    if (!isRecord(target)) {
+      target = {}
+      container[idx] = target
+    }
+    const rec = target as Record<string, unknown>
+    if (rec.id === oldId || typeof rec.id !== 'string' || rec.id === '') rec.id = newId
+    else rec.name = newId
+    return JSON.stringify(parsed)
+  }
+  if (isRecord(container)) {
+    if (!(oldId in container)) throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: oldId }))
+    if (newId in container) throw new Error(i18n.t('agentConfig:jsonErrors.modelExists', { id: newId }))
+    container[newId] = container[oldId]
+    delete container[oldId]
+    return JSON.stringify(parsed)
+  }
+  throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: oldId }))
+}
+
+function deleteFlatModelFromContent(content: string, modelPath: string, modelId: string): string {
+  const parsed = JSON.parse(stripJsoncComments(content)) as unknown
+  const container = flatModelsContainer(parsed, modelPath)
+  if (Array.isArray(container)) {
+    const idx = container.findIndex((m, i) => flatModelId(m, i) === modelId)
+    if (idx < 0) throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: modelId }))
+    container.splice(idx, 1)
+    return JSON.stringify(parsed)
+  }
+  if (isRecord(container)) {
+    if (!(modelId in container)) throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: modelId }))
+    delete container[modelId]
+    return JSON.stringify(parsed)
+  }
+  throw new Error(i18n.t('agentConfig:jsonErrors.modelMissing', { id: modelId }))
+}
+
+// wrapFlatModel 把右侧编辑器里的单模型片段写回整份文件（liveContent）：
+// 按 id 在容器里替换或追加，容器形状（根数组 / 路径下的数组或对象 map）
+// 保持不变。
+function wrapFlatModel(modelId: string, edited: string, summary: AgentModelSummary, base: string | null): string {
+  const modelPath = summary.json_paths?.model ?? ''
+  let root: unknown = null
+  if (base && base.trim() !== '') {
+    try {
+      root = JSON.parse(stripJsoncComments(base)) as unknown
+    } catch {
+      root = null
+    }
+  }
+  if (!isRecord(root) && !Array.isArray(root)) {
+    root = setFlatContainer({}, modelPath, summary.models.map((m) => m.config))
+  }
+  let editedValue: unknown
+  try {
+    editedValue = JSON.parse(edited)
+  } catch {
+    editedValue = edited
+  }
+  const existing = flatModelsContainer(root, modelPath)
+  let next: unknown
+  if (Array.isArray(existing)) {
+    const list = existing.slice()
+    const idx = list.findIndex((m, i) => flatModelId(m, i) === modelId)
+    const entry: Record<string, unknown> = isRecord(editedValue) ? { ...editedValue } : { value: editedValue }
+    if (typeof entry.id !== 'string' || entry.id === '') entry.id = modelId
+    if (idx >= 0) list[idx] = entry
+    else list.push(entry)
+    next = list
+  } else {
+    const map: Record<string, unknown> = isRecord(existing) ? { ...existing } : {}
+    const newId = isRecord(editedValue) && typeof editedValue.id === 'string' && editedValue.id !== ''
+      ? editedValue.id
+      : modelId
+    delete map[modelId]
+    map[newId] = editedValue
+    next = map
+  }
+  // 容器就是文件根（裸数组 / 裸对象）时直接写回根，保持文件形状。
+  if (Array.isArray(root) || flatContainerSegments(modelPath).length === 0) {
+    return JSON.stringify(next)
+  }
+  return JSON.stringify(setFlatContainer(root, modelPath, next))
 }
 
 // parseWorkingProviderList derives the current provider list from a

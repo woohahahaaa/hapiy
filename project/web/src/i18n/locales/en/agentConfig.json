@@ -29,6 +29,8 @@
     "previewDiff": "Preview diff",
     "providerJson": "Provider JSON snippet",
     "providerYaml": "Provider YAML snippet",
+    "modelJson": "Model JSON snippet",
+    "modelYaml": "Model YAML snippet",
     "syncFromModelsDev": "Sync model config from models.dev"
   },
   "badge": {
@@ -183,7 +185,9 @@
     "noManagedSelected": "No managed providers selected",
     "noSyncableModels": "This group has no syncable models",
     "noModelsInProvider": "This provider has no models",
-    "noProviderSelected": "No provider selected"
+    "noProviderSelected": "No provider selected",
+    "noFlatModels": "This config file has no models yet",
+    "noModelSelected": "No model selected"
   },
   "row": {
     "changesCount_one": "{{count}} change",

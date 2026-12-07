@@ -29,6 +29,8 @@
     "previewDiff": "预览差异",
     "providerJson": "供应商JSON片段",
     "providerYaml": "供应商YAML片段",
+    "modelJson": "模型JSON片段",
+    "modelYaml": "模型YAML片段",
     "syncFromModelsDev": "从models.dev同步模型配置"
   },
   "badge": {
@@ -180,7 +182,9 @@
     "noManagedSelected": "未选择托管供应商",
     "noSyncableModels": "该分组没有可同步的模型",
     "noModelsInProvider": "该供应商下没有模型",
-    "noProviderSelected": "未选择供应商"
+    "noProviderSelected": "未选择供应商",
+    "noFlatModels": "配置文件中还没有模型",
+    "noModelSelected": "未选择模型"
   },
   "row": {
     "changesCount": "{{count}}处修改",
