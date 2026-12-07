@@ -15,6 +15,10 @@ const SLOT_RANK: Record<string, number> = {
   logOutput: 4,
 }
 
+// The model block never exceeds this multiple of the workflow (right side)
+// height; the models wrap into right-aligned rows to fit.
+const MODEL_BLOCK_HEIGHT_FACTOR = 2
+
 export function rankOfNode(node: Node): number {
   if (node.type === 'modelHub') return -1
   if (node.type === 'provider') return 0
@@ -172,7 +176,11 @@ export type LayoutPositionMap = Record<string, LayoutPosition>
 
 /**
  * Two-group auto-layout for the FLAT canvas (magic wand):
- *   1. Model group (left): modelHub nodes stacked vertically, right-aligned.
+ *   1. Model group (left): modelHub nodes in right-aligned rows. The workflow
+ *      (right side) is measured first; the model block is capped at
+ *      MODEL_BLOCK_HEIGHT_FACTOR × the workflow height, the models are spread
+ *      over the rows that fit inside that cap (counts as even as possible) and
+ *      every row is right-aligned on the model block's right edge.
  *   2. Workflow group (right): one row per request entry — the entry node
  *      followed by the slots reachable from it (wire chain order), left-to-right,
  *      vertically centered within the row. Rows stack vertically with rowGap.
@@ -297,7 +305,6 @@ export function layoutFlatCanvas(
     .filter((n) => n.type === 'modelHub')
     .sort((a, b) => a.id.localeCompare(b.id))
   const modelSizes = sortedModels.map((n) => sizeOf(n.id))
-  const modelTotalHeight = modelSizes.reduce((acc, s, i) => acc + s.height + (i > 0 ? modelHubGap : 0), 0)
   const modelMaxWidth = modelSizes.reduce((max, s) => Math.max(max, s.width), 0)
 
   // ── Measurement ──
@@ -326,17 +333,67 @@ export function layoutFlatCanvas(
     0,
   )
 
+  // ── Model block ──
+  // The workflow is measured first; the model block then adapts to it. Its
+  // height is capped at MODEL_BLOCK_HEIGHT_FACTOR × the workflow height, so the
+  // models are spread over the rows that fit inside the cap — as evenly as
+  // possible — instead of one tall column. Rows stack downward with
+  // modelHubGap and each row is right-aligned on the block's right edge.
+  type ModelRow = { readonly indexes: number[]; readonly height: number; readonly width: number }
+
+  const tallestModel = modelSizes.reduce((max, s) => Math.max(max, s.height), 0)
+  const modelRowCount = Math.max(
+    1,
+    Math.min(
+      sortedModels.length,
+      Math.floor(
+        (entryFlowsHeight * MODEL_BLOCK_HEIGHT_FACTOR + modelHubGap) / (tallestModel + modelHubGap),
+      ),
+    ),
+  )
+
+  const modelRows: ModelRow[] = []
+  const modelsPerRow = Math.floor(sortedModels.length / modelRowCount)
+  const rowsWithExtraModel = sortedModels.length % modelRowCount
+  for (let row = 0, at = 0; at < sortedModels.length; row++) {
+    const count = modelsPerRow + (row < rowsWithExtraModel ? 1 : 0)
+    const indexes: number[] = []
+    let height = 0
+    let width = 0
+    for (let i = 0; i < count; i++) {
+      const s = modelSizes[at + i]
+      indexes.push(at + i)
+      width += s.width + (i > 0 ? modelHubGap : 0)
+      if (s.height > height) height = s.height
+    }
+    at += count
+    modelRows.push({ indexes, height, width })
+  }
+
+  const modelTotalHeight = modelRows.reduce(
+    (acc, row, i) => acc + row.height + (i > 0 ? modelHubGap : 0),
+    0,
+  )
+
   const groupCenterY = Math.max(entryFlowsHeight, modelTotalHeight) / 2
   const workflowStartY = marginY + (groupCenterY - entryFlowsHeight / 2)
   const modelStartY = marginY + (groupCenterY - modelTotalHeight / 2)
 
   const positions: LayoutPositionMap = {}
 
+  const modelRightEdge = marginX + modelMaxWidth
   let modelCursorY = modelStartY
-  for (let i = 0; i < sortedModels.length; i++) {
-    const s = modelSizes[i]
-    positions[sortedModels[i].id] = { x: marginX + modelMaxWidth - s.width, y: modelCursorY }
-    modelCursorY += s.height + modelHubGap
+  for (const row of modelRows) {
+    let cursorX = modelRightEdge - row.width
+    for (const idx of row.indexes) {
+      const s = modelSizes[idx]
+      positions[sortedModels[idx].id] = {
+        x: cursorX,
+        y: modelCursorY + (row.height - s.height) / 2,
+      }
+      cursorX += s.width + modelHubGap
+    }
+    modelCursorY += row.height + modelHubGap
   }
 
   const modelGroupRightEdge = modelMaxWidth > 0 ? marginX + modelMaxWidth + groupGap : marginX

@@ -627,6 +627,82 @@ describe('layoutFlatCanvas — switch branches', () => {
   })
 })
 
+describe('layoutFlatCanvas — model block wrapping', () => {
+  const model = (id: string): Node => ({ id, type: 'modelHub', position: { x: 0, y: 0 }, data: {} })
+
+  it('wraps the model block into right-aligned rows sized by the workflow height', () => {
+    const canvas = canvasFromFlat([flatNode('entry-a', 'requestEntry')], [])
+    const rfNodes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'].map(model)
+    const sizes = sizesFrom({
+      'entry-a': { width: 200, height: 100 },
+      m1: { width: 200, height: 50 },
+      m2: { width: 100, height: 50 },
+      m3: { width: 150, height: 50 },
+      m4: { width: 100, height: 50 },
+      m5: { width: 120, height: 50 },
+      m6: { width: 100, height: 50 },
+      m7: { width: 100, height: 50 },
+    })
+    const out = layoutFlatCanvas(canvas, rfNodes, flatOpts, sizes)
+
+    // Workflow height 100 → block cap 200 → 3 rows of 50px chips (pitch 70):
+    // 3 + 2 + 2 models, each row right-aligned on the block's right edge
+    // (marginX + widest model = 220).
+    expect(out['m1']).toEqual({ x: -270, y: 30 })
+    expect(out['m2']).toEqual({ x: -50, y: 30 })
+    expect(out['m3']).toEqual({ x: 70, y: 30 })
+    expect(out['m4']).toEqual({ x: -20, y: 100 })
+    expect(out['m5']).toEqual({ x: 100, y: 100 })
+    expect(out['m6']).toEqual({ x: 0, y: 170 })
+    expect(out['m7']).toEqual({ x: 120, y: 170 })
+    expect(out['entry-a']).toEqual({ x: 240, y: 75 })
+  })
+
+  it('distributes models across the rows as evenly as possible', () => {
+    const canvas = canvasFromFlat([flatNode('entry-a', 'requestEntry')], [])
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']
+    const rfNodes = ids.map(model)
+    const sizes = sizesFrom({
+      'entry-a': { width: 200, height: 140 },
+      ...Object.fromEntries(ids.map((id) => [id, { width: 100, height: 50 }])),
+    })
+    const out = layoutFlatCanvas(canvas, rfNodes, flatOpts, sizes)
+
+    // Workflow height 140 → cap 280 → 4 rows → 10 models split 3 + 3 + 2 + 2.
+    const rowsOf = new Map<number, string[]>()
+    for (const id of ids) {
+      const list = rowsOf.get(out[id].y) ?? []
+      list.push(id)
+      rowsOf.set(out[id].y, list)
+    }
+    expect([...rowsOf.values()].map((list) => list.length)).toEqual([3, 3, 2, 2])
+
+    // Every row ends on the block's right edge.
+    for (const list of rowsOf.values()) {
+      const last = out[list[list.length - 1]]
+      expect(last.x + 100).toBe(120)
+    }
+    expect(out[ids[0]]).toEqual({ x: -220, y: 30 })
+    expect(out[ids[9]]).toEqual({ x: 20, y: 240 })
+  })
+
+  it('keeps one model per row when the block already fits the cap', () => {
+    const canvas = canvasFromFlat([flatNode('entry-a', 'requestEntry')], [])
+    const rfNodes = [model('m1'), model('m2')]
+    const sizes = sizesFrom({
+      'entry-a': { width: 200, height: 300 },
+      m1: { width: 200, height: 50 },
+      m2: { width: 100, height: 40 },
+    })
+    const out = layoutFlatCanvas(canvas, rfNodes, flatOpts, sizes)
+
+    // Workflow height 300 → cap 600; the column stays a column (2 rows).
+    expect(out['m1']).toEqual({ x: 20, y: 125 })
+    expect(out['m2']).toEqual({ x: 120, y: 195 })
+    expect(out['entry-a']).toEqual({ x: 240, y: 30 })
+  })
+})
+
 describe('layoutFlatCanvas — groups', () => {
   it('positions model group, workflow group and free-floating region', () => {
     const nodes = [
