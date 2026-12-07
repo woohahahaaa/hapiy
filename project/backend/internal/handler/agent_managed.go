@@ -168,7 +168,7 @@ func ListManagedProviders(db *gorm.DB, key []byte) gin.HandlerFunc {
 		out := make([]managedProviderView, 0, len(managed))
 		credSpec := managedCredentialSpec(rule.Name)
 		for _, m := range managed {
-			view := deriveManagedProvider(rule, row, liveProviders, content, m, managedBasePrefix(c, db, m)+managedSourceMarkSuffix(m))
+			view := deriveManagedProvider(db, rule, row, liveProviders, content, m, managedBasePrefix(c, db, m)+managedSourceMarkSuffix(m))
 			// 配置块可能已经与文件一致（没有差异），但凭据库里还没有这些引用名
 			// （或存的值不是当前令牌）：也算待同步，否则同步入口不出现、
 			// 凭据永远写不进去。
@@ -659,7 +659,10 @@ func removeManagedBlocks(db *gorm.DB, row *model.AgentConfigFile, m *model.Manag
 		return err
 	}
 	if strings.TrimSpace(jpaths.Provider) == "" {
-		return managedProviderPathError(jpaths)
+		if strings.TrimSpace(jpaths.Model) == "" {
+			return errors.New("该软件类型尚未配置 JSON 路径")
+		}
+		return removeManagedFlatBlocks(db, row, m, key, jpaths)
 	}
 	content, err := readAgentConfigFileContent(row, key)
 	if err != nil {
@@ -733,17 +736,6 @@ func applyManagedAuthFields(m *model.ManagedAgentProvider, req managedProviderRe
 	m.SourceName = strings.TrimSpace(req.SourceName)
 }
 
-// managedProviderPathError explains why a rule cannot drive 托管同步 when
-// its provider path is empty: either nothing is configured at all (legacy
-// rule) or the agent keeps a flat model list with no provider layer
-// (WorkBuddy), where provider-block generation does not apply.
-func managedProviderPathError(jpaths model.AgentJsonPaths) error {
-	if strings.TrimSpace(jpaths.Model) == "" {
-		return errors.New("该软件类型尚未配置 JSON 路径")
-	}
-	return errors.New("该软件类型为平铺模型结构（无供应商层），暂不支持托管同步")
-}
-
 // validateManagedProviderRequest enforces the shared creation rules:
 // name / link required; suffix required (and unique) when more than one
 // endpoint group exists; every group's final provider name (base +
@@ -753,14 +745,16 @@ func managedProviderPathError(jpaths model.AgentJsonPaths) error {
 // It returns a stable code + message (+ interpolation params) for
 // user-facing validation errors, and code "" for internal failures.
 func validateManagedProviderRequest(db *gorm.DB, row model.AgentConfigFile, key []byte, req managedProviderRequest, selfID string) (string, string, gin.H) {
-	// 平铺模型结构的规则没有 provider 层：托管同步无块可写，创建时就报错，
-	// 不让用户在同步那一步才撞上。
 	if rule, err := loadRule(db, row.AgentType); err == nil {
-		if jp, jerr := rule.GetJsonPaths(); jerr == nil && strings.TrimSpace(jp.Provider) == "" {
-			if strings.TrimSpace(jp.Model) == "" {
+		if jp, jerr := rule.GetJsonPaths(); jerr == nil {
+			// 完全没配路径的规则（如 Codex 的 TOML）同步不了，创建时就报错。
+			if strings.TrimSpace(jp.Provider) == "" && strings.TrimSpace(jp.Model) == "" {
 				return "AGENT_TYPE_JSON_PATHS_UNCONFIGURED", "该软件类型尚未配置 JSON 路径", nil
 			}
-			return "MANAGED_FLAT_UNSUPPORTED", "该软件类型为平铺模型结构（无供应商层），暂不支持托管同步", nil
+			// 平铺模型结构只支持 JSON 文件（YAML 写入未实现）。
+			if strings.TrimSpace(jp.Provider) == "" && isYAMLConfigPath(row.Path) {
+				return "MANAGED_FLAT_YAML_UNSUPPORTED", "平铺模型结构暂不支持 YAML 配置文件", nil
+			}
 		}
 	}
 	name := strings.TrimSpace(req.Name)
@@ -911,8 +905,12 @@ func respondValidationError(c *gin.Context, code, msg string, params gin.H) {
 // deriveManagedProvider recomputes the endpoint groups from the live
 // linked providers, merges persisted suffix / model sources by exact
 // endpoint, marks hidden groups and stale ids, and computes pending
-// sync per group by comparing the generated block with the file.
-func deriveManagedProvider(rule model.AgentTypeRule, row model.AgentConfigFile, liveProviders []model.Provider, content string, m model.ManagedAgentProvider, basePrefix string) managedProviderView {
+// sync per group by comparing the generated block with the file. Rules
+// with an empty provider path take the flat twin (deriveManagedFlatProvider).
+func deriveManagedProvider(db *gorm.DB, rule model.AgentTypeRule, row model.AgentConfigFile, liveProviders []model.Provider, content string, m model.ManagedAgentProvider, basePrefix string) managedProviderView {
+	if jp, err := rule.GetJsonPaths(); err == nil && strings.TrimSpace(jp.Provider) == "" && strings.TrimSpace(jp.Model) != "" {
+		return deriveManagedFlatProvider(db, rule, row, liveProviders, content, m, basePrefix)
+	}
 	view := managedProviderView{ID: m.ID, Name: m.Name, APIKey: m.APIKey, BaseURL: m.BaseURL, SourceName: m.SourceName}
 	view.ProviderIDs, _ = m.GetProviderIDs()
 	live, deletedIDs := liveProvision(view.ProviderIDs, liveProviders)
@@ -943,36 +941,7 @@ func deriveManagedProvider(rule model.AgentTypeRule, row model.AgentConfigFile, 
 	// 就合成一个 provider 块（见 rebuildManagedBlocks），视图里也合成一组：
 	// 否则折叠上线前存下的 /chat/completions 与 /v1/chat/completions 会在
 	// 同一规则下显示成两行、两个块名。没命中规则的 endpoint 保持独立成组。
-	type mergedGroup struct {
-		endpoint string
-		suffix   string
-		ids      []string
-		sources  map[string]string
-	}
-	var merged []*mergedGroup
-	byKey := make(map[string]*mergedGroup, len(storedGroups))
-	for _, stored := range storedGroups {
-		key := ruleKey(stored.Endpoint, protocols) + "\x00" + strings.TrimSpace(stored.Suffix)
-		cur, ok := byKey[key]
-		if !ok {
-			cur = &mergedGroup{endpoint: stored.Endpoint, suffix: stored.Suffix, sources: map[string]string{}}
-			byKey[key] = cur
-			merged = append(merged, cur)
-		}
-		cur.ids = uniqueSorted(append(cur.ids, stored.ProviderIDs...))
-		for modelID, source := range stored.ModelSources {
-			cur.sources[modelID] = source
-		}
-	}
-	stored := make([]model.ManagedAgentGroup, 0, len(merged))
-	for _, mg := range merged {
-		stored = append(stored, model.ManagedAgentGroup{
-			Endpoint:     mg.endpoint,
-			Suffix:       mg.suffix,
-			ProviderIDs:  mg.ids,
-			ModelSources: mg.sources,
-		})
-	}
+	stored := mergeGroupsByRuleKey(storedGroups, protocols)
 
 	// Hidden = persisted groups that resolve no live members (deleted or
 	// paused providers for ordinary endpoint groups; dangling ids for the

@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strings"
 
@@ -476,7 +475,7 @@ func rebuildManagedFlatBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfi
 			return "", 0, err
 		}
 	}
-	if err := writeAgentConfigFileContent(*row, formatted, key); err != nil {
+	if err := writeAgentConfigFileContent(row, formatted, key); err != nil {
 		return "", 0, fmt.Errorf("写入失败: %w", err)
 	}
 	if err := persistFlatManagedContent(db, row, formatted); err != nil {
@@ -529,7 +528,7 @@ func removeManagedFlatBlocks(db *gorm.DB, row *model.AgentConfigFile, m *model.M
 	if err != nil {
 		return fmt.Errorf("序列化配置失败: %w", err)
 	}
-	if err := writeAgentConfigFileContent(*row, formatted, key); err != nil {
+	if err := writeAgentConfigFileContent(row, formatted, key); err != nil {
 		return fmt.Errorf("写入失败: %w", err)
 	}
 	return persistFlatManagedContent(db, row, formatted)
@@ -569,7 +568,6 @@ func deriveManagedFlatProvider(db *gorm.DB, rule model.AgentTypeRule, row model.
 			}
 		}
 	}
-	claimsElsewhere := otherManagedClaims(db, row.ID, m.ID)
 
 	for _, group := range stored {
 		members := membersOfGroup(live, byID, protocols, group)
@@ -620,7 +618,6 @@ func deriveManagedFlatProvider(db *gorm.DB, rule model.AgentTypeRule, row model.
 		view.PendingFields += mv.PendingFields
 		view.Groups = append(view.Groups, mv)
 	}
-	_ = claimsElsewhere
 	return view
 }
 

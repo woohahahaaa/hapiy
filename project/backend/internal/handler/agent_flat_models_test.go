@@ -193,29 +193,3 @@ func TestGetAgentConfigFileModels_flatPathMiss(t *testing.T) {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 }
-
-// TestCreateManagedProvider_flatRuleRejected: a flat model structure has
-// no provider layer, so 添加托管供应商 fails fast with a dedicated code
-// instead of only failing at sync time.
-func TestCreateManagedProvider_flatRuleRejected(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	rule := model.AgentTypeRule{Name: "WorkBuddy"}
-	if err := rule.SetJsonPaths(model.AgentJsonPaths{Model: "models", ModelsContainer: "array"}); err != nil {
-		t.Fatal(err)
-	}
-	db, rowID := seedFlatModelsFile(t, rule, `[]`)
-
-	r := gin.New()
-	r.POST("/agent-config-files/:id/managed-providers", CreateManagedProvider(db, nil))
-	body := `{"name":"hapiying","provider_ids":["p1"],"groups":[{"endpoint":"/v1/chat/completions"}]}`
-	req := httptest.NewRequest("POST", "/agent-config-files/"+rowID+"/managed-providers", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	if w.Code != 400 {
-		t.Fatalf("status %d: %s", w.Code, w.Body.String())
-	}
-	if !strings.Contains(w.Body.String(), "MANAGED_FLAT_UNSUPPORTED") {
-		t.Fatalf("want MANAGED_FLAT_UNSUPPORTED, got %s", w.Body.String())
-	}
-}

@@ -134,7 +134,7 @@ func TestDeriveManagedProviderReportsRuleForPreFoldGroup(t *testing.T) {
 		t.Fatalf("groups: %v", err)
 	}
 	row := model.AgentConfigFile{ID: "f1", Path: "~/.config/agent/config.json"}
-	view := deriveManagedProvider(rule, row, providers, "{}", m, "http://gw/proxy")
+	view := deriveManagedProvider(nil, rule, row, providers, "{}", m, "http://gw/proxy")
 	if len(view.Groups) != 1 {
 		t.Fatalf("groups: %+v", view.Groups)
 	}
@@ -177,7 +177,7 @@ func TestDeriveManagedProviderMergesSameRuleSuffix(t *testing.T) {
 		t.Fatalf("groups: %v", err)
 	}
 	row := model.AgentConfigFile{ID: "f1", Path: "~/.config/agent/config.json"}
-	view := deriveManagedProvider(rule, row, providers, "{}", m, "http://gw/proxy")
+	view := deriveManagedProvider(nil, rule, row, providers, "{}", m, "http://gw/proxy")
 	if len(view.Groups) != 2 {
 		t.Fatalf("want 2 groups, got %+v", view.Groups)
 	}
