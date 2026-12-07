@@ -18,7 +18,7 @@
   "JUMP_PASSWORD_REQUIRED": "跳板机密码不能为空",
   "JUMP_PRIVATE_KEY_REQUIRED": "跳板机私钥不能为空",
   "JUMP_USERNAME_REQUIRED": "跳板机用户名不能为空",
-  "MANAGED_FLAT_UNSUPPORTED": "该软件类型为平铺模型结构（无供应商层），暂不支持托管同步",
+  "MANAGED_FLAT_YAML_UNSUPPORTED": "平铺模型结构暂不支持 YAML 配置文件",
   "MANAGED_GROUP_NAME_CONFLICT": "名称「{{name}}」与其他托管供应商的分组同名",
   "MANAGED_NAME_CONFLICT_FILE": "名称「{{name}}」与配置文件里已有的供应商同名，请更换名字或后缀",
   "MANAGED_NAME_CONFLICT_MANAGED": "名称「{{name}}」与其他托管供应商同名",

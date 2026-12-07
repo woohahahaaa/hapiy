@@ -41,6 +41,7 @@ import { modelInfoChangesFor } from '@/lib/agent-model-info'
 import { configFormatForPath, stringifyConfigValue, type AgentConfigFormat } from '@/lib/agent-config-format'
 import {
   deleteFlatModelFromContent,
+  flatModelVendor,
   flatModelsFromContent,
   renameFlatModelInContent,
   setFlatContainer,
@@ -237,9 +238,24 @@ const [error, setError] = useState<string | null>(null)
   // 隐藏分组的块、以及根名形态的历史残块（改名/回滚/删行重建留下的旧
   // 名字）也算托管——后端下一次同步会把残块删掉，在那之前不能让界面先
   // 把它们当成普通供应商。
+  // 平铺结构没有 provider 块：归属看模型条目的 vendor 字段（后端写入的
+  // 标记就是块名），文件里出现过的 vendor 值同样按根名形态认领。
+  const flatVendors = useMemo(() => {
+    if (summary?.flat !== true) return [] as readonly string[]
+    const out = new Set<string>()
+    for (const m of summary.models) {
+      const v = flatModelVendor(m.config)
+      if (v !== '') out.add(v)
+    }
+    return [...out]
+  }, [summary])
+
   const managedBlockNames = useMemo(
-    () => collectManagedBlockNames(managed, workingProviders.map((p) => p.provider_id)),
-    [managed, workingProviders],
+    () => collectManagedBlockNames(
+      managed,
+      summary?.flat === true ? flatVendors : workingProviders.map((p) => p.provider_id),
+    ),
+    [managed, summary?.flat, flatVendors, workingProviders],
   )
 
   // 普通供应商 = 名字不命中任何托管块名。
@@ -249,8 +265,8 @@ const [error, setError] = useState<string | null>(null)
   )
 
   // 平铺模型结构（WorkBuddy 等）：接管规则的 provider 路径留空——文件里没有
-  // 供应商层。这种文件只管理「模型列表」：左栏（供应商 / 托管）整体不渲染，
-  // 模型直接列在中栏、右侧单模型片段。
+  // 供应商层。非托管分栏只管理「模型列表」（模型直接列在中栏、右侧单模型
+  // 片段）；托管分栏照常显示托管行（条目写进模型数组）。
   const flatFile = summary?.flat === true
 
   // workingFlatModels: 平铺结构当前展示的模型列表。有暂存修改时以 liveContent
@@ -262,6 +278,12 @@ const [error, setError] = useState<string | null>(null)
     return parsed ?? summary?.models ?? []
   }, [flatFile, liveContent, summary])
 
+  // normalFlatModels: 去掉托管条目（vendor = 托管块名）后的用户模型列表。
+  const normalFlatModels = useMemo(
+    () => workingFlatModels.filter((m) => !managedBlockNames.has(flatModelVendor(m.config))),
+    [workingFlatModels, managedBlockNames],
+  )
+
   // Re-select the first provider/model whenever the working provider set
   // changes (deletions/renames staged in liveContent reflect here). The
   // Managed selection is entirely separate and never auto-selected; while the
@@ -271,10 +293,10 @@ const [error, setError] = useState<string | null>(null)
     if (selectedManaged) return
     if (activePanel === 'managed') return
     if (flatFile) {
-      // 平铺结构：没有供应商可选，只维持模型选中。
-      if (selectedModelId && workingFlatModels.some((m) => m.id === selectedModelId)) return
+      // 平铺结构：没有供应商可选，只维持模型选中（托管条目不在这一栏里）。
+      if (selectedModelId && normalFlatModels.some((m) => m.id === selectedModelId)) return
       if (selectedProviderId !== null) setSelectedProviderId(null)
-      setSelectedModelId(workingFlatModels[0]?.id ?? null)
+      setSelectedModelId(normalFlatModels[0]?.id ?? null)
       return
     }
     const working = normalProviders
@@ -291,7 +313,7 @@ const [error, setError] = useState<string | null>(null)
     setSelectedProviderId(first?.provider_id ?? null)
     setSelectedModelId(first?.models[0]?.id ?? null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flatFile, workingFlatModels, normalProviders, selectedProviderId, selectedModelId, selectedManaged, activePanel])
+  }, [flatFile, normalFlatModels, normalProviders, selectedProviderId, selectedModelId, selectedManaged, activePanel])
 
   // The managed view backing the current selection: { view, group }.
   const selectedManagedGroup = useMemo<{ view: ManagedProviderView; group: ManagedGroupView } | null>(() => {
@@ -997,9 +1019,8 @@ for (const p of summary?.providers ?? []) {
           </div>
         </DialogHeader>
 
-        {/* 顶部分栏：非托管供应商 / 托管供应商。平铺模型结构没有供应商层，
-            两个分栏都不适用，整条隐藏（见 flatFile）。 */}
-        {!flatFile && (
+        {/* 顶部分栏：非托管供应商 / 托管供应商。平铺模型结构的「非托管」
+            分栏直接管理模型列表，托管分栏照常可见（托管条目写进模型数组）。 */}
         <div className="flex shrink-0 items-center gap-1 border-b border-border bg-muted/20 px-4">
           {(['normal', 'managed'] as const).map((key) => (
             <button
@@ -1021,7 +1042,6 @@ for (const p of summary?.providers ?? []) {
             </button>
           ))}
         </div>
-        )}
 
         {hasPendingPreview && (
           <PreviewBanner applied={pendingChangeCount} />
@@ -1030,12 +1050,15 @@ for (const p of summary?.providers ?? []) {
         <div
           className={
             'grid min-h-0 flex-1 divide-x divide-border ' +
-            (flatFile ? 'grid-cols-[35%_minmax(0,1fr)]' : 'grid-cols-[22%_25%_minmax(0,1fr)]')
+            (flatFile && activePanel === 'normal'
+              ? 'grid-cols-[35%_minmax(0,1fr)]'
+              : 'grid-cols-[22%_25%_minmax(0,1fr)]')
           }
         >
 {/* Left: 非托管供应商 (normal panel) / 托管供应商 (managed panel)。
-    平铺模型结构没有供应商层，整栏不渲染。 */}
-        {!flatFile && (
+    平铺结构没有供应商层，非托管分栏不渲染这一列（模型列表在中栏）；托管
+    分栏照常显示托管行列表。 */}
+        {(!flatFile || activePanel === 'managed') && (
         <div className="flex min-h-0 flex-col">
           {activePanel === 'normal' ? (
             <>
@@ -1261,11 +1284,11 @@ for (const p of summary?.providers ?? []) {
           <div className="flex min-h-0 flex-col">
             <ColumnHeader>{t('columns.models')}</ColumnHeader>
             <div className="flex-1 overflow-y-auto p-0">
-              {flatFile ? (
-                workingFlatModels.length === 0 ? (
+              {flatFile && activePanel === 'normal' ? (
+                normalFlatModels.length === 0 ? (
                   <Placeholder>{t('placeholder.noFlatModels')}</Placeholder>
                 ) : (
-                  workingFlatModels.map((m) => (
+                  normalFlatModels.map((m) => (
                     <ModelRow
                       key={m.id}
                       name={m.id}
@@ -1368,7 +1391,7 @@ for (const p of summary?.providers ?? []) {
                     setDiffPreviewing(false)
                   }}
                 />
-              ) : flatFile ? (
+              ) : flatFile && activePanel === 'normal' ? (
                 // 平铺结构：右侧就是选中模型自己的配置片段（url / apiKey /
                 // 能力位都在这一层），没有供应商块可显示。
                 selectedFlatModel ? (
@@ -1430,7 +1453,9 @@ for (const p of summary?.providers ?? []) {
                   />
                 )
               ) : (
-                <Placeholder>{t('placeholder.noProviderSelected')}</Placeholder>
+                <Placeholder>
+                  {activePanel === 'managed' ? t('placeholder.noManagedSelected') : t('placeholder.noProviderSelected')}
+                </Placeholder>
               )}
             </div>
           </div>

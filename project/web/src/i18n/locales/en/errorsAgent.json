@@ -18,7 +18,7 @@
   "JUMP_PASSWORD_REQUIRED": "Jump host password cannot be empty",
   "JUMP_PRIVATE_KEY_REQUIRED": "Jump host private key cannot be empty",
   "JUMP_USERNAME_REQUIRED": "Jump host username cannot be empty",
-  "MANAGED_FLAT_UNSUPPORTED": "This software type keeps a flat model list with no provider layer; managed sync is not supported yet",
+  "MANAGED_FLAT_YAML_UNSUPPORTED": "Flat model structures do not support YAML config files yet",
   "MANAGED_GROUP_NAME_CONFLICT": "The name \"{{name}}\" conflicts with another managed provider's group",
   "MANAGED_NAME_CONFLICT_FILE": "The name \"{{name}}\" conflicts with an existing provider in the config file; please change the name or suffix",
   "MANAGED_NAME_CONFLICT_MANAGED": "The name \"{{name}}\" conflicts with another managed provider",

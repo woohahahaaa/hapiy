@@ -12,6 +12,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+// flatManagedMarkerField 是后端写入的归属标记字段（与
+// internal/handler/agent_managed_flat.go 的 flatManagedMarkerField 保持一致）：
+// 托管同步把分组块名写进条目的这个字段，界面据此把托管条目从普通模型列表
+// 里摘出去（托管分栏里单独显示）。
+export const flatManagedMarkerField = 'vendor'
+
+// flatModelVendor 读出一条平铺模型条目的归属标记（空串 = 用户自己的条目）。
+export function flatModelVendor(config: unknown): string {
+  if (!isRecord(config)) return ''
+  const v = config[flatManagedMarkerField]
+  return typeof v === 'string' ? v.trim() : ''
+}
+
 // stripJsoncComments removes // and /* */ comments so JSON.parse can read
 // JSONC / JSON5 config files; string contents are untouched. Kept in sync
 // with the copies in agent-models.tsx / AgentRulesPage.tsx.
