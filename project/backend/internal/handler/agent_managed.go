@@ -371,7 +371,12 @@ func rebuildManagedBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfigFil
 		return "", 0, err
 	}
 	if strings.TrimSpace(jpaths.Provider) == "" {
-		return "", 0, managedProviderPathError(jpaths)
+		if strings.TrimSpace(jpaths.Model) == "" {
+			return "", 0, errors.New("该软件类型尚未配置 JSON 路径")
+		}
+		// 平铺模型结构（WorkBuddy）：没有 provider 块，条目直接生成到
+		// 模型容器里，见 agent_managed_flat.go。
+		return rebuildManagedFlatBlocks(c, db, row, m, key, rule, jpaths)
 	}
 	groups, err := m.GetGroups()
 	if err != nil {
