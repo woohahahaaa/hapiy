@@ -7,6 +7,8 @@ export type AttachProviderResult =
       readonly topology: FlatTopology
       readonly entryId: string
       readonly slotId: string
+      /** 供应商插槽里那张卡（子节点，不参与画布自动布局）。 */
+      readonly cardId: string
       /** 新建工作流里其余关键插槽的节点 id，按链路顺序排列（都为空）。 */
       readonly slotIds: readonly string[]
     }
@@ -66,5 +68,5 @@ export function attachProviderToTopology(
   for (let i = 0; i < chain.length - 1; i++) {
     wires.push({ source: chain[i], target: chain[i + 1] })
   }
-  return { kind: 'workflowCreated', topology: { nodes, wires }, entryId, slotId, slotIds }
+  return { kind: 'workflowCreated', topology: { nodes, wires }, entryId, slotId, cardId, slotIds }
 }

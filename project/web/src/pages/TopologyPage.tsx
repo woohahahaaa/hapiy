@@ -1979,7 +1979,7 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
   // 都不动。新节点还没量过尺寸，按插槽最小宽度/兜底尺寸参与布局。
   const placeNewWorkflowBlock = useCallback(
     (result: WorkflowCreated) => {
-      const ids = new Set<string>([result.entryId, result.slotId, ...result.slotIds])
+      const ids = new Set<string>([result.entryId, result.slotId, result.cardId, ...result.slotIds])
       const sizes = new Map<string, { width: number; height: number }>(sizesRef.current)
       for (const id of ids) {
         if (sizes.has(id)) continue
