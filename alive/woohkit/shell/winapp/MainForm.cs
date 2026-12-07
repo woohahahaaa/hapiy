@@ -13,7 +13,9 @@
 //     投影都是系统原生行为。false = 系统原生标题栏（深色）。
 //     ShellConfig.DragHeight（shell.dragHeight）指定顶部留给拖窗口的空白带高度：
 //     页面从它下方开始，带内（除按钮外）按住即拖窗；取 max(DragHeight, 32)，
-//     不会挤掉自绘标题条上的窗口按钮。
+//     不会挤掉自绘标题条上的窗口按钮。**这条带子的颜色跟着页面走**：壳读页面顶部
+//     实际显示的颜色（左右两处，侧栏布局分两段）刷上去，页面不用改代码；
+//     页面全透明就不刷、维持原来的主题色/玻璃。
 //   - Glass：Win11 22H2+（build ≥ 22621）用 DWM 系统背景材质（Acrylic）+ 扩展
 //     边框，页面底色透明、DWM 材质透出来（标题条用“黑=透明”的老规矩清底）；
 //     其它系统（Win10 等）自动退回主题色纯色，不会黑屏。页面用半透明背景
@@ -25,6 +27,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -38,6 +41,113 @@ namespace KitShell
     internal sealed class MainForm : Form
     {
         private const int MaxRetries = 30;
+
+        // bandScript — 顶部留白带的颜色：读页面顶部实际显示的颜色报给外壳，让留白带
+        // 跟页面同色——页面不用为它做任何事。报两段：顶部左边（elementFromPoint(1,1)
+        // 往上找到第一个有底色的元素）和顶部右边（(w-2,1) 同理），加一个分界（左侧
+        // 元素的右边缘）——侧栏布局就是「左段侧栏色 + 右段内容色」，左右同色就整条
+        // 一个色。颜色用 1x1 canvas 归一化：oklch/rgba/#hex 什么写法都能拿到准确的
+        // sRGB 数字（半透明的照原样带 alpha）。没底色就退回 html/body（再退「盖住
+        // 大半个视口」的元素）；全透明报 none = 保持原样。主题切换（改 html/body 的
+        // class/style/data-theme）会重报；2 秒兜底扫一次。消息是字符串：
+        //   bg:r,g,b,a|r2,g2,b2,a2|split   或   bg:none
+        private const string BandScript = @"
+(function () {
+  if (window.top !== window) return;
+  if (window.__bgHook) return; window.__bgHook = 1;
+  function send(s) {
+    try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(s); } catch (e) { }
+  }
+  var cv = document.createElement('canvas');
+  cv.width = cv.height = 1;
+  var cx = cv.getContext('2d');
+  function rgbaOf(color) {
+    if (!color || color === 'transparent') return null;
+    cx.clearRect(0, 0, 1, 1);
+    cx.fillStyle = '#00000000';
+    cx.fillStyle = color;
+    cx.fillRect(0, 0, 1, 1);
+    var d = cx.getImageData(0, 0, 1, 1).data;
+    if (d[3] === 0) return null;
+    return { r: d[0], g: d[1], b: d[2], a: Math.round(d[3] / 2.55) / 100 };
+  }
+  function sameColor(a, b) {
+    if (!a || !b) return a === b;
+    return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+  }
+  function ownBg(el) {
+    return (el && el.nodeType === 1) ? rgbaOf(getComputedStyle(el).backgroundColor) : null;
+  }
+  function effectiveBg(el) {
+    while (el && el.nodeType === 1) {
+      var c = ownBg(el);
+      if (c) return c;
+      el = el.parentElement;
+    }
+    return null;
+  }
+  function backdrop() {
+    var area = window.innerWidth * window.innerHeight;
+    var queue = [document.body || document.documentElement], n = 0;
+    while (queue.length && n++ < 400) {
+      var el = queue.shift();
+      if (!(el && el.nodeType === 1)) continue;
+      var c = rgbaOf(getComputedStyle(el).backgroundColor);
+      if (c) {
+        var r = el.getBoundingClientRect();
+        if (r.width * r.height >= area * 0.6) return c;
+      }
+      for (var i = 0; i < el.children.length; i++) queue.push(el.children[i]);
+    }
+    return null;
+  }
+  function pageBg() {
+    return rgbaOf(getComputedStyle(document.body).backgroundColor)
+        || rgbaOf(getComputedStyle(document.documentElement).backgroundColor)
+        || backdrop();
+  }
+  function pick() {
+    var w = window.innerWidth, base = pageBg();
+    var lEl = w > 2 ? document.elementFromPoint(1, 1) : null;
+    var rEl = w > 3 ? document.elementFromPoint(w - 2, 1) : null;
+    var left = effectiveBg(lEl) || base;
+    var right = effectiveBg(rEl) || left;
+    var split = 1;
+    if (!sameColor(left, right) && lEl && lEl !== rEl) {
+      var rr = lEl.getBoundingClientRect().right / w;
+      split = Math.max(0.02, Math.min(1, rr));
+    }
+    return { left: left, right: right, split: split };
+  }
+  var last = null;
+  function trySay() {
+    try {
+      if (!document.body) return;
+      var p = pick();
+      var L = p.left, R = p.right || p.left;
+      var key = L ? [L.r, L.g, L.b, L.a, R.r, R.g, R.b, R.a, p.split].join(',') : 'none';
+      if (key === last) return;
+      last = key;
+      if (!L) { send('bg:none'); return; }
+      send('bg:' + [L.r, L.g, L.b, L.a].join(',') + '|'
+                 + [R.r, R.g, R.b, R.a].join(',') + '|' + p.split);
+    } catch (e) { }
+  }
+  trySay();
+  document.addEventListener('DOMContentLoaded', trySay);
+  window.addEventListener('load', trySay);
+  try {
+    var obs = new MutationObserver(trySay);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+    document.addEventListener('DOMContentLoaded', function () {
+      if (document.body) {
+        obs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+      }
+    });
+  } catch (e) { }
+  setInterval(trySay, 2000);
+})();
+";
 
         // 与界面主题色一致（由构建时生成的 ShellConfig 决定）。
         private static readonly Color ThemeColor = Color.FromArgb(ShellConfig.ThemeR, ShellConfig.ThemeG, ShellConfig.ThemeB);
@@ -125,6 +235,11 @@ namespace KitShell
         private readonly int _resizeB;
         private bool _backdropOk;
         private int _hotButton = -1;
+
+        // 顶部留白带的颜色（页面 bandScript 报来；没报 = 原样：主题色 / 玻璃）。
+        private Color? _bandColor;
+        private Color? _bandColor2;
+        private double _bandSplit = 1;
 
         public MainForm(string initialUrl = null)
         {
@@ -293,13 +408,85 @@ namespace KitShell
                 : FormWindowState.Maximized;
         }
 
+        /// bandScript 报来的页面底色 → 顶部留白带刷成页面同色（跟 macOS 壳一致）。
+        /// 消息形如 "bg:23,23,23,1|23,23,23,1|0.172" 或 "bg:none"。
+        private void ApplyBandMessage(string body)
+        {
+            if (body == "none")
+            {
+                _bandColor = null;
+                _bandColor2 = null;
+                _bandSplit = 1;
+                Invalidate();
+                return;
+            }
+            var parts = body.Split('|');
+            _bandColor = ParseBandColor(parts.Length > 0 ? parts[0] : null);
+            _bandColor2 = parts.Length > 1 ? ParseBandColor(parts[1]) : null;
+            double split = 1;
+            if (parts.Length > 2)
+            {
+                double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out split);
+            }
+            _bandSplit = Math.Max(0, Math.Min(1, split));
+            Invalidate();
+        }
+
+        /// 「r,g,b,a」→ Color；解析不了或全透明给 null（= 不画，保持原样）。
+        private static Color? ParseBandColor(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s == "none") return null;
+            var n = s.Split(',');
+            if (n.Length < 4) return null;
+            int r, g, b;
+            double a;
+            if (!int.TryParse(n[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out r) ||
+                !int.TryParse(n[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out g) ||
+                !int.TryParse(n[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out b) ||
+                !double.TryParse(n[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a) ||
+                a <= 0)
+            {
+                return null;
+            }
+            r = Math.Max(0, Math.Min(255, r));
+            g = Math.Max(0, Math.Min(255, g));
+            b = Math.Max(0, Math.Min(255, b));
+            int alpha = (int)Math.Round(Math.Max(0, Math.Min(1, a)) * 255);
+            return Color.FromArgb(alpha, r, g, b);
+        }
+
+        /// 带子底色偏亮时，自绘的窗口图标要用深色才看得见。
+        private static bool IsLightBand(Color c)
+        {
+            return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 150;
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             if (!ShellConfig.Frameless || _captionH == 0) return;
 
             var g = e.Graphics;
-            if (_backdropOk)
+            bool lightBand = _bandColor.HasValue && IsLightBand(_bandColor.Value);
+            if (_bandColor.HasValue)
+            {
+                // 页面底色：整条留白带刷成页面同色（侧栏布局分两段），窗口按钮画在上面
+                int cut = (_bandColor2.HasValue && _bandSplit < 1)
+                    ? (int)Math.Round(ClientSize.Width * _bandSplit)
+                    : ClientSize.Width;
+                using (var b = new SolidBrush(_bandColor.Value))
+                {
+                    g.FillRectangle(b, 0, 0, cut, _bandH);
+                }
+                if (cut < ClientSize.Width && _bandColor2.HasValue)
+                {
+                    using (var b = new SolidBrush(_bandColor2.Value))
+                    {
+                        g.FillRectangle(b, cut, 0, ClientSize.Width - cut, _bandH);
+                    }
+                }
+            }
+            else if (_backdropOk)
             {
                 // 扩展边框区里黑色 = 全透明：清掉上一次画的按钮，露出玻璃
                 using (var b = new SolidBrush(Color.Black))
@@ -314,12 +501,17 @@ namespace KitShell
                 var r = new Rectangle(x0 + i * _btnW, 0, _btnW, _captionH);
                 if (i == _hotButton)
                 {
-                    using (var b = new SolidBrush(i == 2 ? Color.FromArgb(196, 43, 28) : Color.FromArgb(64, 255, 255, 255)))
+                    Color hover = i == 2
+                        ? Color.FromArgb(196, 43, 28)
+                        : (lightBand ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(64, 255, 255, 255));
+                    using (var b = new SolidBrush(hover))
                     {
                         g.FillRectangle(b, r);
                     }
                 }
-                var fg = (i == 2 && _hotButton == 2) ? Color.White : Color.FromArgb(232, 232, 232);
+                var fg = (i == 2 && _hotButton == 2)
+                    ? Color.White
+                    : (lightBand ? Color.FromArgb(60, 60, 60) : Color.FromArgb(232, 232, 232));
                 using (var pen = new Pen(fg, 1f))
                 {
                     int cx = r.X + _btnW / 2, cy = r.Height / 2, s = 5;
@@ -484,6 +676,19 @@ namespace KitShell
             _view.DefaultBackgroundColor = _backdropOk ? Color.Transparent : ThemeColor;
 
             var core = _view.CoreWebView2;
+
+            // 顶部留白带的颜色跟着页面走（bandScript 报来；无边框才有这条带子）。
+            if (ShellConfig.Frameless)
+            {
+                core.WebMessageReceived += (s, e) =>
+                {
+                    string msg = null;
+                    try { msg = e.TryGetWebMessageAsString(); } catch { }
+                    if (string.IsNullOrEmpty(msg) || !msg.StartsWith("bg:", StringComparison.Ordinal)) return;
+                    ApplyBandMessage(msg.Substring(3));
+                };
+                try { await core.AddScriptToExecuteOnDocumentCreatedAsync(BandScript); } catch { }
+            }
 
             // window.open / target=_blank：本机页面开新窗口，外部链接交给默认浏览器。
             core.NewWindowRequested += (s, e) =>

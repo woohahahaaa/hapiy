@@ -11,10 +11,12 @@
 //     透出玻璃；页面不透明时玻璃只在标题栏/露出处显形。
 //   - kFrameless：隐藏标题栏只剩红绿灯。顶部留出 kDragHeight px 的空白带（来自
 //     woohkit.json 的 shell.dragHeight），页面从它下方开始；空白带是窗口背景，
-//     按下即拖窗口（isMovableByWindowBackground）。fullSizeContentView 的隐形
-//     标题栏那 28px 实际拖不动（WKWebView 把鼠标事件全吃了），所以 kFrameless
-//     时还会注入 drag script：顶部 40px 的非交互处按住挪 = 原生 performDrag 拖窗，
-//     双击 = 最大化/还原（下文的 dragScript / DragBroker）。
+//     按下即拖窗口（DragBandView.mouseDownCanMoveWindow + isMovableByWindowBackground），
+//     颜色跟着页面顶部实际显示的颜色走（左右两处，侧栏布局就是两段；bgScript 报给
+//     外壳，页面不用改）；页面全透明时它保持毛玻璃。fullSizeContentView 的隐形标题栏那 28px 实际拖不动
+//     （WKWebView 把鼠标事件全吃了），所以 kFrameless 时还会注入 drag script：
+//     顶部 40px 的非交互处按住挪 = 原生 performDrag 拖窗，双击 = 最大化/还原
+//     （下文的 dragScript / DragBroker）。
 //
 // 本文件只写通用逻辑；应用名/端口/主题色/外观来自构建时生成的 Config.swift
 // （shell/macapp/build.sh），项目不要去改这里。
@@ -28,6 +30,69 @@ final class GlassWebView: WKWebView {
     override var underPageBackgroundColor: NSColor? {
         get { .clear }
         set { }
+    }
+}
+
+/// DragBandView — 无边框时顶部那 kDragHeight px 的留白带（页面让开的一段）：
+/// 按住它就等于按住窗口背景（mouseDownCanMoveWindow），原生拖窗、双击最大化照旧。
+/// 颜色是页面自己报的（bgScript → DragBroker → applyBandColor）：顶部左、右两处
+/// 实际显示的颜色（侧栏布局就是「左段侧栏色 + 右段内容色」，见 bandSplit），
+/// 半透明底色（玻璃）照原样带 alpha 叠在毛玻璃上；页面没底色就什么都不画，
+/// 让下面的毛玻璃透出来。
+final class DragBandView: NSView {
+    var bandColor: NSColor? {
+        didSet { needsDisplay = true }
+    }
+    /// 第二段（分界右侧）的颜色；和第一段相同就不需要它。
+    var bandColor2: NSColor? {
+        didSet { needsDisplay = true }
+    }
+    /// 分界位置（0-1 的宽度比例）；1 = 整条一个色。
+    var bandSplit: CGFloat = 1 {
+        didSet { needsDisplay = true }
+    }
+    override var mouseDownCanMoveWindow: Bool { true }
+    override var isOpaque: Bool {
+        (bandColor?.alphaComponent ?? 0) >= 1 && (bandColor2?.alphaComponent ?? 1) >= 1
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width, h = bounds.height
+        guard w > 0, h > 0 else { return }
+        var cut = w
+        if (bandColor2?.alphaComponent ?? 0) > 0 {
+            cut = max(0, min(1, bandSplit)) * w
+        }
+        if let color = bandColor, color.alphaComponent > 0, cut > 0 {
+            color.setFill()
+            NSRect(x: 0, y: 0, width: cut, height: h).fill()
+        }
+        if cut < w, let color = bandColor2, color.alphaComponent > 0 {
+            color.setFill()
+            NSRect(x: cut, y: 0, width: w - cut, height: h).fill()
+        }
+    }
+}
+
+/// 在容器顶部铺一条高 kDragHeight 的拖动挡带（webView 已经让开这一段）。
+func makeDragBand(in container: NSView) -> DragBandView {
+    let band = DragBandView(frame: .zero)
+    band.translatesAutoresizingMaskIntoConstraints = false
+    container.addSubview(band)
+    NSLayoutConstraint.activate([
+        band.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+        band.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+        band.topAnchor.constraint(equalTo: container.topAnchor),
+        band.heightAnchor.constraint(equalToConstant: CGFloat(kDragHeight)),
+    ])
+    return band
+}
+
+/// shellDebug — WOOHKIT_SHELL_DEBUG=1 时打一行日志（排查壳行为用）。
+/// 走 stderr：它不带缓冲，重定向到文件也立刻能看到。
+func shellDebug(_ text: String) {
+    if ProcessInfo.processInfo.environment["WOOHKIT_SHELL_DEBUG"] != nil {
+        fputs("[shell] \(text)\n", stderr)
     }
 }
 
@@ -100,6 +165,113 @@ let dragScript = """
 })();
 """
 
+// bgScript — 顶部留白带的颜色：读页面顶部实际显示的颜色报给外壳，让留白带跟页面
+// 同色——页面不用为它做任何事。报两段：顶部左边（elementFromPoint(1,1) 往上找
+// 到第一个有底色的元素）和顶部右边（(w-2,1) 同理），加一个分界 x（左侧元素的
+// 右边缘）——侧栏布局就是「左段侧栏色 + 右段内容色」，左右同色就整条一个色。
+// 颜色用 1x1 canvas 归一化：oklch/rgba/#hex 什么写法都能拿到准确的 sRGB 数字
+// （半透明的也照原样带 alpha，外壳叠在毛玻璃上就得到和页面一样的效果）。
+// 没底色就退回 html/body（再退「盖住大半个视口」的元素）；全透明报空 = 保持玻璃。
+// 主题切换（改 html/body 的 class/style/data-theme）会重报；2 秒兜底扫一次。
+let bgScript = """
+(function () {
+  if (window.__bgHook) return; window.__bgHook = 1;
+  var cv = document.createElement('canvas');
+  cv.width = cv.height = 1;
+  var cx = cv.getContext('2d');
+  function rgbaOf(color) {
+    if (!color || color === 'transparent') return null;
+    cx.clearRect(0, 0, 1, 1);
+    cx.fillStyle = '#00000000';
+    cx.fillStyle = color;               // 非法颜色会被忽略，画出来仍是全透明
+    cx.fillRect(0, 0, 1, 1);
+    var d = cx.getImageData(0, 0, 1, 1).data;
+    if (d[3] === 0) return null;
+    return { r: d[0], g: d[1], b: d[2], a: Math.round(d[3] / 2.55) / 100 };
+  }
+  function sameColor(a, b) {
+    if (!a || !b) return a === b;
+    return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+  }
+  function ownBg(el) {
+    return (el && el.nodeType === 1) ? rgbaOf(getComputedStyle(el).backgroundColor) : null;
+  }
+  function effectiveBg(el) {             // 往上找第一个有底色的：就是那儿实际显示的颜色
+    while (el && el.nodeType === 1) {
+      var c = ownBg(el);
+      if (c) return c;
+      el = el.parentElement;
+    }
+    return null;
+  }
+  function backdrop() {
+    var area = window.innerWidth * window.innerHeight;
+    var queue = [document.body || document.documentElement], n = 0;
+    while (queue.length && n++ < 400) {
+      var el = queue.shift();
+      if (!(el && el.nodeType === 1)) continue;
+      var c = rgbaOf(getComputedStyle(el).backgroundColor);
+      if (c) {
+        var r = el.getBoundingClientRect();
+        if (r.width * r.height >= area * 0.6) return c;
+      }
+      for (var i = 0; i < el.children.length; i++) queue.push(el.children[i]);
+    }
+    return null;
+  }
+  function pageBg() {
+    return rgbaOf(getComputedStyle(document.body).backgroundColor)
+        || rgbaOf(getComputedStyle(document.documentElement).backgroundColor)
+        || backdrop();
+  }
+  function pick() {
+    var w = window.innerWidth, base = pageBg();
+    var lEl = w > 2 ? document.elementFromPoint(1, 1) : null;
+    var rEl = w > 3 ? document.elementFromPoint(w - 2, 1) : null;
+    var left = effectiveBg(lEl) || base;
+    var right = effectiveBg(rEl) || left;
+    var split = 1;                      // 1 = 整条一个色
+    if (!sameColor(left, right) && lEl && lEl !== rEl) {
+      var rr = lEl.getBoundingClientRect().right / w;
+      split = Math.max(0.02, Math.min(1, rr));
+    }
+    return { left: left, right: right, split: split };
+  }
+  var last = null;
+  function trySay() {
+    try {
+      if (!document.body) return;
+      var w = window.webkit && window.webkit.messageHandlers.drag;
+      if (!w) return;
+      var p = pick();
+      var L = p.left, R = p.right || p.left;
+      var key = L ? [L.r, L.g, L.b, L.a, R.r, R.g, R.b, R.a, p.split].join(',') : 'none';
+      if (key === last) return;
+      last = key;
+      if (L) {
+        w.postMessage({ kind: 'bg', r: L.r, g: L.g, b: L.b, a: L.a,
+                        r2: R.r, g2: R.g, b2: R.b, a2: R.a, x: p.split });
+      } else {
+        w.postMessage({ kind: 'bg' });
+      }
+    } catch (e) { }
+  }
+  trySay();
+  document.addEventListener('DOMContentLoaded', trySay);
+  window.addEventListener('load', trySay);
+  try {
+    var obs = new MutationObserver(trySay);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+    document.addEventListener('DOMContentLoaded', function () {
+      if (document.body) {
+        obs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+      }
+    });
+  } catch (e) { }
+  setInterval(trySay, 2000);
+})();
+"""
+
 
 /// DragBroker — dragScript 消息中转：userContentController 强持有 broker，
 /// broker 弱持有窗口控制器（双向都不兜死）。WKScriptMessageHandler 要求 @objc。
@@ -120,6 +292,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
     let webView: WKWebView
     private var retries = 0
     private var currentURL: URL = localConsoleURL()
+    /// 顶部拖动挡带（无边框 + kDragHeight>0 才有）：颜色由页面报来（applyBandColor）。
+    private var dragBand: DragBandView?
 
     init(initialURL: URL? = nil) {
         let config = WKWebViewConfiguration()
@@ -131,6 +305,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
             config.userContentController.add(broker, name: "drag")
             config.userContentController.addUserScript(
                 WKUserScript(source: dragScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if kDragHeight > 0 {
+                // 留白带的颜色跟着页面 html/body 的底色走（见 bgScript）。
+                config.userContentController.addUserScript(
+                    WKUserScript(source: bgScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
         }
         let wv: WKWebView
         if kGlass {
@@ -202,6 +381,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
             }
             NSLayoutConstraint.activate(constraints)
             win.contentView = effect
+            if kFrameless && kDragHeight > 0 { dragBand = makeDragBand(in: effect) }
         } else {
             // 不透明：一个主题色容器当底，加载瞬间不闪灰/白。无边框时页面从顶部
             // kDragHeight px 的空白带下面开始（那带是主题色 + 拖窗口区）。
@@ -226,6 +406,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
             }
             NSLayoutConstraint.activate(constraints)
             win.contentView = container
+            if kFrameless && kDragHeight > 0 { dragBand = makeDragBand(in: container) }
         }
 
         win.isReleasedWhenClosed = false
@@ -286,9 +467,47 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
     // MARK: 拖动带消息（dragScript 注入，见文件头；DragBroker 中转）
 
     func didReceiveDragMessage(_ message: WKScriptMessage) {
-        let kind = (message.body as? NSDictionary)?["kind"] as? String ?? "drag"
-        guard kind == "drag" || kind == "dblclick" else { return }
-        handleDragMessage(kind)
+        let body = message.body as? NSDictionary
+        let kind = body?["kind"] as? String ?? "drag"
+        switch kind {
+        case "drag", "dblclick":
+            handleDragMessage(kind)
+        case "bg":
+            applyBandColor(body)
+        default:
+            break
+        }
+    }
+
+    /// 页面报来的顶部底色 → 顶部留白带（跟页面同色；全透明就回到玻璃）。
+    /// 消息形如 {kind:'bg', r,g,b,a, r2,g2,b2,a2, x}：第一段/第二段颜色 + 分界。
+    private func applyBandColor(_ body: NSDictionary?) {
+        guard let band = dragBand else { return }
+        func component(_ key: String) -> CGFloat {
+            CGFloat((body?[key] as? NSNumber)?.doubleValue ?? 0) / 255.0
+        }
+        func alpha(_ key: String) -> CGFloat {
+            CGFloat((body?[key] as? NSNumber)?.doubleValue ?? 0)
+        }
+        let a1 = alpha("a"), a2 = alpha("a2")
+        guard a1 > 0 else {
+            band.bandColor = nil
+            band.bandColor2 = nil
+            band.bandSplit = 1
+            shellDebug("drag band color: none（保持玻璃/主题色）")
+            return
+        }
+        band.bandColor = NSColor(srgbRed: component("r"), green: component("g"),
+                                 blue: component("b"), alpha: a1)
+        band.bandColor2 = a2 > 0
+            ? NSColor(srgbRed: component("r2"), green: component("g2"), blue: component("b2"), alpha: a2)
+            : nil
+        band.bandSplit = CGFloat((body?["x"] as? NSNumber)?.doubleValue ?? 1)
+        shellDebug(String(format: "drag band color: rgba(%d, %d, %d, %.2f) | rgba(%d, %d, %d, %.2f) split %.3f",
+                          Int(component("r") * 255 + 0.5), Int(component("g") * 255 + 0.5),
+                          Int(component("b") * 255 + 0.5), a1,
+                          Int(component("r2") * 255 + 0.5), Int(component("g2") * 255 + 0.5),
+                          Int(component("b2") * 255 + 0.5), a2, band.bandSplit))
     }
 
     private func handleDragMessage(_ kind: String) {

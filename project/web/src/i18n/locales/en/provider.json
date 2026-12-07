@@ -22,9 +22,9 @@
     "endpoints": "{{count}} Endpoints"
   },
   "firstProvider": {
-    "title": "No providers yet",
-    "description": "Follow the setup guide to add your first provider — hapiy builds a complete workflow for it.",
-    "cta": "Import your first provider"
+    "title": "Connect your first model",
+    "description": "Enter the Base URL and API Key — the workflow is generated automatically.",
+    "cta": "Get started"
   },
   "failoverStatus": {
     "provider": "Provider {{disabled}}/{{total}}",

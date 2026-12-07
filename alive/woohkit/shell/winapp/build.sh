@@ -13,6 +13,7 @@
 #   "shell": { "glass": true, "frameless": true, "dragHeight": 8, "url": "" }
 # glass=true 时 Win11 22H2+ 出 DWM Acrylic，老系统自动退回主题色纯色；
 # dragHeight：无边框时顶部留给拖窗口的空白带高度（px，不小于自绘标题条 32）；
+# 这条带子的颜色跟着页面顶部实际显示的颜色走（左边是侧栏就分两段），页面不用动；
 # url 填了（http(s):// 或 file://）就直接打开它，留空=打开本机服务。
 #
 # 依赖：.NET SDK（dotnet，或 ~/.dotnet/dotnet）、python3 + Pillow（生成 icon.ico）。

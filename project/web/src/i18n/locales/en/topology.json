@@ -7,9 +7,9 @@
     "loadingTopology": "Loading forwarding rules…"
   },
   "empty": {
-    "title": "No workflows yet",
-    "description": "Add a provider first — hapiy builds a complete workflow for it automatically.",
-    "cta": "Import your first provider"
+    "title": "Connect your first model",
+    "description": "Enter the Base URL and API Key — the workflow is generated automatically.",
+    "cta": "Get started"
   },
   "error": {
     "loadData": "Failed to load data"

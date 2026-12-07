@@ -16,7 +16,8 @@
 # glass=true：整窗 NSVisualEffectView 毛玻璃（页面半透明才看得见）；
 # frameless=true：隐藏标题栏只剩红绿灯；
 # dragHeight：无边框时顶部留给拖窗口的空白高度（px），页面从它下方开始（0=页面顶到
-# 红绿灯下面，跟旧版一样）；
+# 红绿灯下面，跟旧版一样）；这条带子的颜色跟着页面顶部实际显示的颜色走（左边是侧栏
+# 就分两段），页面不用动；
 # url 填了（http(s):// 或 file://）就直接打开它，留空=打开本机服务。
 #
 # 依赖 swiftc（Xcode Command Line Tools）、lipo、sips、iconutil；产物为
