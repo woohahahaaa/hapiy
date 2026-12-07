@@ -1,0 +1,5 @@
+<!doctype html><html><head><meta charset="UTF-8"/><title>verify</title></head><body><script>
+const target = location.hash.slice(1) || "/"
+localStorage.setItem("theme","dark")
+fetch("/v1/dashboard/users/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:"admin",password:"verify123"})}).then(()=>setTimeout(()=>location.replace(target),100))
+</script></body></html>
