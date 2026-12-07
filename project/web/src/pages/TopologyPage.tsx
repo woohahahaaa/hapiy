@@ -349,6 +349,9 @@ const SPLITTER_HEIGHT_PX = 8 // h-2
 const SPLIT_CHROME_PX = SPLITTER_HEIGHT_PX
 // 画布宽度稳定后重新居中的等待时间（ms）：要盖过面板收起/展开的 200ms 过渡。
 const VIEW_RECENTER_DEBOUNCE_MS = 300
+// 自动接入的新工作流要等画布量出已有节点的高度再落地（一两帧的事）；等不到就
+// 用兜底高度，别把人卡住。
+const NODE_SIZE_WAIT_MS = 1500
 
 export function TopologyPage() {
   const { t } = useTranslation('topology')
@@ -1974,6 +1977,33 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     [canvasBottomOfExisting, persistLayoutSnapshot, sizesRef],
   )
 
+  // 等画布量出节点尺寸：页面刚挂载时尺寸表还是空的，兜底高度会把带供应商卡的
+  // 插槽算矮，新块就会压到已有工作流上。测量 hook 挂载后会用 rAF 重试一秒，通常
+  // 一两帧就有值；隐藏标签页 rAF 不跑，用超时兜底。
+  const waitForNodeSizes = useCallback(async (): Promise<void> => {
+    if (sizesRef.current.size > 0) return
+    const deadline = performance.now() + NODE_SIZE_WAIT_MS
+    await new Promise<void>((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        window.clearTimeout(timer)
+        resolve()
+      }
+      const timer = window.setTimeout(finish, NODE_SIZE_WAIT_MS)
+      const step = () => {
+        if (done) return
+        if (sizesRef.current.size > 0 || performance.now() > deadline) {
+          finish()
+          return
+        }
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    })
+  }, [sizesRef])
+
   // 自动接入的新工作流（供应商保存后自动建的那条）：单独按自动布局摆一次，整块
   // 落到已有内容下方两倍行距处——和现有工作流之间留一条明显的空档；已有节点一个
   // 都不动。新节点还没量过尺寸，按插槽最小宽度/兜底尺寸参与布局。
@@ -2237,7 +2267,9 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
   }, [setTopology, markDirty, commitHistory, placeNewNodes, beginFlowIsolation, t])
 
   // 供应商页「添加到拓扑」在数据加载完成后执行一次。
-  const applyPendingProvider = useCallback((pending: { id: string; name: string }) => {
+  const applyPendingProvider = useCallback(async (pending: { id: string; name: string }) => {
+    // 已有内容时先等画布量出尺寸：新块的位置要用实测高度算，否则会压住别人。
+    if (Object.keys(layoutSnapshotRef.current).length > 0) await waitForNodeSizes()
     const cur = tpRef.current
     if (!cur) return
     const result = attachProviderToTopology(cur, pending, t('node.entry'))
@@ -2252,7 +2284,7 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     // 新工作流单独自动布局，整块放在已有内容下方一段空档里；已有节点位置不动。
     placeNewWorkflowBlock(result)
     toast(t('toast.providerAdded', { name: pending.name }))
-  }, [t, commitHistory, setTopology, markDirty, placeNewWorkflowBlock])
+  }, [t, commitHistory, setTopology, markDirty, placeNewWorkflowBlock, waitForNodeSizes])
 
   const handleAddButtonClick = useCallback(() => {
     const btn = addButtonRef.current
