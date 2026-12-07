@@ -9,8 +9,6 @@ import { MemoryGuardSection } from '@/components/wooh/MemoryGuardSettings'
 import { dashboardApi, DashboardApiError } from '@/lib/dashboard-api'
 import type { McpStatus } from '@/lib/dashboard-api'
 
-export const AGENT_ENABLED_SETTING_KEY = 'debug_agent_enabled'
-
 function OtherToggle({
   title,
   description,
@@ -152,10 +150,8 @@ function McpSection() {
 
 export function OtherSettings() {
   const { t } = useTranslation('settings')
-  const [agentEnabled, setAgentEnabled] = useState(false)
   const [searchUrl, setSearchUrl] = useState('')
   const [searchSaving, setSearchSaving] = useState(false)
-  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -163,24 +159,13 @@ export function OtherSettings() {
       .getSettings()
       .then((settings) => {
         if (cancelled) return
-        setAgentEnabled(settings.find((s) => s.key === AGENT_ENABLED_SETTING_KEY)?.value === 'true')
         setSearchUrl(settings.find((s) => s.key === 'web_search_url')?.value ?? '')
       })
       .catch(() => {})
-      .finally(() => {
-        if (!cancelled) {
-          setLoaded(true)
-        }
-      })
     return () => {
       cancelled = true
     }
   }, [])
-
-  const handleToggle = (next: boolean) => {
-    setAgentEnabled(next)
-    void dashboardApi.updateSetting(AGENT_ENABLED_SETTING_KEY, String(next)).catch(() => {})
-  }
 
   const saveSearchUrl = () => {
     setSearchSaving(true)
@@ -193,14 +178,6 @@ export function OtherSettings() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-xl border border-border bg-card p-4">
-        <OtherToggle
-          title={t('other.title')}
-          description={t('other.toggleDescription')}
-          checked={loaded && agentEnabled}
-          onChange={handleToggle}
-        />
-      </div>
       <McpSection />
       <div className="rounded-xl border border-border bg-card p-4">
         <div className="text-sm font-medium">{t('other.webSearchTitle')}</div>

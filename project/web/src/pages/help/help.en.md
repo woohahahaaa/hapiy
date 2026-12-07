@@ -298,9 +298,9 @@ The "Takeover Config Files" page manages the config file records:
 2. After saving, "Edit config file" opens the file content right in the browser — JSON-family files are validated and re-indented on save, YAML/TOML and friends are saved verbatim; all keep version history. "Manage models" (the software type needs provider/model paths; both JSON and YAML work) adjusts model fields in bulk from the official recommendations, diffs them and applies.
 3. To make that Agent use hapiy, open "Manage models" and "Add managed provider": choose the rule, pick the token created on the Tokens page, and hapiy generates the access config containing the hapiy address and token; "Sync to config file" writes it back.
 
-### Enable switch
+### Sidebar entry
 
-The "Agent Takeover" entry is hidden from the sidebar by default; turn it on under "Settings → Agent Takeover" (the `/settings/other` page). **Reload the page** afterwards and the entry appears. The switch only controls the menu entry, not the feature.
+The "Agent Takeover" entry always shows in the sidebar; no switch is needed.
 
 ## Settings
 
@@ -358,7 +358,7 @@ Currency and rate only affect records created afterwards; existing records keep 
 ### Other
 
 - The "Debug" menu is only visible in development builds.
-- The "Agent Takeover" switch is described above.
+- The "Other Settings" page (`/settings/other`): MCP server, web search and memory guard.
 
 ## Profile
 

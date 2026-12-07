@@ -9,10 +9,8 @@ import { LanguageToggle } from '@/components/wooh/LanguageToggle'
 import { AppIcon } from '@/components/wooh/AppIcon'
 import { Button } from '@/components/ui/button'
 import { VersionDialog } from '@/components/wooh/VersionDialog'
-import { AGENT_ENABLED_SETTING_KEY } from '@/components/wooh/OtherSettings'
 import { AGENT_DOCK_SPLITTER_WIDTH, useAgentDock } from '@/components/wooh/agent-dock-context'
 import { i18n } from '@/i18n/i18n'
-import { dashboardApi } from '@/lib/dashboard-api'
 import { useUpdateStatus } from '@/lib/update'
 import { isPathActive, navigation, type NavItem } from '@/config/navigation'
 import {
@@ -270,7 +268,6 @@ export function AppSidebar() {
   const { t } = useTranslation('common')
   const location = useLocation()
   const [openSections, setOpenSections] = useState(readOpenSections)
-  const [agentEnabled, setAgentEnabled] = useState(false)
   const [versionOpen, setVersionOpen] = useState(false)
   const { status: updateStatus } = useUpdateStatus()
   const updateAvailable = Boolean(updateStatus?.available)
@@ -318,25 +315,6 @@ export function AppSidebar() {
   useEffect(() => {
     localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify([...openSections]))
   }, [openSections])
-
-  useEffect(() => {
-    let cancelled = false
-    void dashboardApi
-      .getSettings()
-      .then((settings) => {
-        if (cancelled) return
-        setAgentEnabled(settings.find((s) => s.key === AGENT_ENABLED_SETTING_KEY)?.value === 'true')
-      })
-      .catch(() => {
-        if (!cancelled) setAgentEnabled(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const visibleNavigation =
-    agentEnabled ? navigation : navigation.filter((item) => item.id !== 'agent')
 
   const renderItems = (items: NavItem[]) =>
     items.map((item) => (
@@ -444,7 +422,7 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
-            <SidebarMenu>{renderItems(visibleNavigation)}</SidebarMenu>
+            <SidebarMenu>{renderItems(navigation)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
