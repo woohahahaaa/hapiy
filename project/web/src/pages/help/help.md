@@ -2,11 +2,13 @@
 
 ## hapiy是什么
 
-用 AI 工具的人，多半都遇到过同一个麻烦：模型配置是散的。
+用 Agent 软件的人，多半都遇到过同一个麻烦：模型配置很麻烦，同时使用多个软件时修改更麻烦。
 
-传统模式下：模型来源不管是官方 API、中转站，还是自己搭的，Base URL 和 Key 都要填进每个软件，opencode、Codex、openclaw 各一遍。平时还好，麻烦出在有变化的时候：上游上了新模型、某个平台不稳想换一家顶上，每变一次，每个软件都要改一遍，漏一处就报错。
+传统模式下，不管是官方 API 还是中转站，Base URL 和 Key 都要填进每个 Agent 软件（如 opencode、Codex、openclaw）的 JSON 配置文件。如果上游上了新模型、某个平台不稳想换一家顶上，每变一次，每个软件又都要改一遍，超级麻烦。
 
-接入 hapiy 后：各家的 Base URL 和 Key 只填进 hapiy 一处；软件只把 Base URL 指向 hapiy。以后换渠道、给模型换供应商、加账号，都只改 hapiy 一处，已接入的软件跟着生效。与其到处维护多份配置，不如只维护一份，这就是 hapiy 的由来。
+接入 hapiy 后：各家 API 供应商的 Base URL 和 Key 只需填进 hapiy，hapiy 生成一个统一的 Base URL 和 Key 给各个 Agent 软件。以后换渠道、给模型换供应商、切换 Key，都只改 hapiy 一处，已接入的软件跟着生效。结合 hapiy 的「接管 Agent」功能，还能直接托管每个 Agent 软件的配置文件给 hapiy，hapiy 自动负责更新所有模型。
+
+这就是 hapiy 诞生的初衷。
 
 hapiy 是一套 AI 网关与 Agent 接入管理器，运行在你自己的电脑或服务器上。
 
