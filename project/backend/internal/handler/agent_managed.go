@@ -371,7 +371,7 @@ func rebuildManagedBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfigFil
 		return "", 0, err
 	}
 	if strings.TrimSpace(jpaths.Provider) == "" {
-		return "", 0, errors.New("该软件类型尚未配置 JSON 路径")
+		return "", 0, managedProviderPathError(jpaths)
 	}
 	groups, err := m.GetGroups()
 	if err != nil {
@@ -654,7 +654,7 @@ func removeManagedBlocks(db *gorm.DB, row *model.AgentConfigFile, m *model.Manag
 		return err
 	}
 	if strings.TrimSpace(jpaths.Provider) == "" {
-		return errors.New("该软件类型尚未配置 JSON 路径")
+		return managedProviderPathError(jpaths)
 	}
 	content, err := readAgentConfigFileContent(row, key)
 	if err != nil {
@@ -728,6 +728,17 @@ func applyManagedAuthFields(m *model.ManagedAgentProvider, req managedProviderRe
 	m.SourceName = strings.TrimSpace(req.SourceName)
 }
 
+// managedProviderPathError explains why a rule cannot drive 托管同步 when
+// its provider path is empty: either nothing is configured at all (legacy
+// rule) or the agent keeps a flat model list with no provider layer
+// (WorkBuddy), where provider-block generation does not apply.
+func managedProviderPathError(jpaths model.AgentJsonPaths) error {
+	if strings.TrimSpace(jpaths.Model) == "" {
+		return errors.New("该软件类型尚未配置 JSON 路径")
+	}
+	return errors.New("该软件类型为平铺模型结构（无供应商层），暂不支持托管同步")
+}
+
 // validateManagedProviderRequest enforces the shared creation rules:
 // name / link required; suffix required (and unique) when more than one
 // endpoint group exists; every group's final provider name (base +
@@ -737,6 +748,16 @@ func applyManagedAuthFields(m *model.ManagedAgentProvider, req managedProviderRe
 // It returns a stable code + message (+ interpolation params) for
 // user-facing validation errors, and code "" for internal failures.
 func validateManagedProviderRequest(db *gorm.DB, row model.AgentConfigFile, key []byte, req managedProviderRequest, selfID string) (string, string, gin.H) {
+	// 平铺模型结构的规则没有 provider 层：托管同步无块可写，创建时就报错，
+	// 不让用户在同步那一步才撞上。
+	if rule, err := loadRule(db, row.AgentType); err == nil {
+		if jp, jerr := rule.GetJsonPaths(); jerr == nil && strings.TrimSpace(jp.Provider) == "" {
+			if strings.TrimSpace(jp.Model) == "" {
+				return "AGENT_TYPE_JSON_PATHS_UNCONFIGURED", "该软件类型尚未配置 JSON 路径", nil
+			}
+			return "MANAGED_FLAT_UNSUPPORTED", "该软件类型为平铺模型结构（无供应商层），暂不支持托管同步", nil
+		}
+	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return "MANAGED_NAME_REQUIRED", "供应商名字不能为空", nil

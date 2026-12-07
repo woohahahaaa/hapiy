@@ -1,7 +1,7 @@
 {
   "AGENT_TYPE_EXISTS": "This software type already exists",
   "AGENT_TYPE_JSON_PATHS_UNCONFIGURED": "This software type has no JSON paths configured",
-  "AGENT_TYPE_JSON_PATHS_UNCONFIGURED_DETAIL": "This software type has no JSON paths configured; please fill in provider/model gjson under Agent Takeover first",
+  "AGENT_TYPE_JSON_PATHS_UNCONFIGURED_DETAIL": "This software type has no JSON paths configured; fill in the model gjson under Agent Takeover first (flat model structures need no provider path)",
   "AGENT_TYPE_NAME_REQUIRED": "Software type name cannot be empty",
   "AGENT_TYPE_NO_RECOMMENDATIONS": "This rule has no recommendations configured",
   "AGENT_TYPE_RULE_MISSING": "No rule found for this software type: {{name}}",
@@ -18,6 +18,7 @@
   "JUMP_PASSWORD_REQUIRED": "Jump host password cannot be empty",
   "JUMP_PRIVATE_KEY_REQUIRED": "Jump host private key cannot be empty",
   "JUMP_USERNAME_REQUIRED": "Jump host username cannot be empty",
+  "MANAGED_FLAT_UNSUPPORTED": "This software type keeps a flat model list with no provider layer; managed sync is not supported yet",
   "MANAGED_GROUP_NAME_CONFLICT": "The name \"{{name}}\" conflicts with another managed provider's group",
   "MANAGED_NAME_CONFLICT_FILE": "The name \"{{name}}\" conflicts with an existing provider in the config file; please change the name or suffix",
   "MANAGED_NAME_CONFLICT_MANAGED": "The name \"{{name}}\" conflicts with another managed provider",
