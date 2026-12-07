@@ -92,6 +92,30 @@ const edgeTypes = {
 const FLOW_SYNC_INTERVAL_MS = 2000
 const PROVIDER_REFRESH_MS = 15000
 const FLOW_COLORS_SETTING_KEY = 'flow_light_colors'
+// Palette used before anything is stored. Assigning colours keeps model nodes
+// distinguishable out of the box; clearing every colour stores an empty list
+// and falls back to the theme colour.
+export const DEFAULT_FLOW_COLORS: readonly string[] = [
+  '#4ade80',
+  '#38bdf8',
+  '#a78bfa',
+  '#fbbf24',
+  '#f472b6',
+  '#2dd4bf',
+  '#f87171',
+  '#818cf8',
+]
+
+export function parseFlowColors(raw: string | undefined): readonly string[] {
+  if (raw === undefined) return DEFAULT_FLOW_COLORS
+  try {
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed) && parsed.every((c) => typeof c === 'string')) return parsed
+  } catch {
+    // malformed stored palette: fall back to the default palette
+  }
+  return DEFAULT_FLOW_COLORS
+}
 // Unified wire opacity: active wires render at 0.6, disabled wires at 0.2,
 // regardless of wire kind (model→entry or entry/slot↔slot).
 const WIRE_OPACITY_ACTIVE = 0.6
@@ -405,8 +429,8 @@ export function TopologyPage() {
     tpRef.current = next
     setTp(next)
   }, [])
-  const [flowColors, setFlowColors] = useState<readonly string[]>([])
-  const flowColorsRef = useRef<readonly string[]>([])
+  const [flowColors, setFlowColors] = useState<readonly string[]>(DEFAULT_FLOW_COLORS)
+  const flowColorsRef = useRef<readonly string[]>(DEFAULT_FLOW_COLORS)
   const modelColorRef = useRef<Map<string, string>>(new Map())
   const applyFlowColors = useCallback((next: readonly string[]) => {
     flowColorsRef.current = next
@@ -1321,17 +1345,7 @@ export function TopologyPage() {
       if (Number.isFinite(storedActiveHeight) && storedActiveHeight > 0) {
         setActiveRequestsHeight(storedActiveHeight)
       }
-      const stored = settings.find((s) => s.key === FLOW_COLORS_SETTING_KEY)
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored.value)
-          if (Array.isArray(parsed) && parsed.every((c) => typeof c === 'string')) {
-            applyFlowColors(parsed)
-          }
-        } catch {
-          // malformed stored palette: fall back to theme colour
-        }
-      }
+      applyFlowColors(parseFlowColors(settings.find((s) => s.key === FLOW_COLORS_SETTING_KEY)?.value))
       await loadLayoutBestEffort()
     } catch (err) {
       setError(err instanceof Error ? err.message : t('error.loadData'))
