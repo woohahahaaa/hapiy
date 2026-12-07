@@ -72,7 +72,7 @@ import {
 } from '@/lib/flat-topology'
 import { buildCanvasNodes } from '@/lib/canvas-nodes'
 import { withPreservedSelection } from '@/lib/flow-selection'
-import { attachProviderToTopology } from '@/lib/topology-attach'
+import { attachProviderToTopology, type AttachProviderResult } from '@/lib/topology-attach'
 
 const nodeTypes = {
   modelHub: NodeModel,
@@ -80,6 +80,9 @@ const nodeTypes = {
   requestEntry: NodeExecutor,
   switch: NodeSwitch,
 }
+
+/** 供应商保存后自动建出来的那条新工作流（attach 的 workflowCreated 分支）。 */
+type WorkflowCreated = Extract<AttachProviderResult, { kind: 'workflowCreated' }>
 
 const edgeTypes = {
   flowLight: NodeEdge,
@@ -1904,6 +1907,33 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     }
   }, [loading, error, recenterViewOnResize])
 
+  // 已有节点的下边界：高度优先取画布 DOM 的实测值——页面刚挂载时尺寸表
+  // （sizesRef）还是空的，兜底高度会把带供应商卡的高插槽算矮，新内容就会压上去。
+  // 读 offsetHeight 会同步触发布局计算，这里只读一遍。
+  const canvasBottomOfExisting = useCallback(
+    (skip?: ReadonlySet<string>): number | null => {
+      const domHeights = new Map<string, number>()
+      canvasContainerRef.current
+        ?.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')
+        .forEach((el) => {
+          const id = el.dataset.id
+          if (id) domHeights.set(id, el.offsetHeight)
+        })
+      const layout = layoutSnapshotRef.current
+      let maxBottom: number | null = null
+      for (const [id, pos] of Object.entries(layout)) {
+        if (skip?.has(id)) continue
+        // 实测高度包含插槽里的供应商卡，下一行不会被高插槽压住。
+        const height =
+          domHeights.get(id) ?? sizesRef.current.get(id)?.height ?? topologyConfig.fallbackNodeSize.height
+        const bottom = pos.y + height
+        maxBottom = maxBottom === null ? bottom : Math.max(maxBottom, bottom)
+      }
+      return maxBottom
+    },
+    [sizesRef],
+  )
+
   // New nodes have no layout-snapshot record, so without an explicit position
   // they all fall back to the same hardcoded default and stack on top of each
   // other. Place each fresh node in a new row below every existing node, so the
@@ -1915,18 +1945,9 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
       options?: { readonly alignTo?: 'leftmostEntry' },
     ) => {
       const layout = layoutSnapshotRef.current
-      const sizes = sizesRef.current
-      let maxBottom = 0
-      let hasLayout = false
-      for (const [id, pos] of Object.entries(layout)) {
-        hasLayout = true
-        // Measured heights include provider child cards, so a tall slot cannot
-        // be overlapped by the next row.
-        const height = sizes.get(id)?.height ?? topologyConfig.fallbackNodeSize.height
-        const bottom = pos.y + height
-        if (bottom > maxBottom) maxBottom = bottom
-      }
-      const baseY = hasLayout ? maxBottom + topologyConfig.layout.rowGap : topologyConfig.initialPositions.slot.y
+      const maxBottom = canvasBottomOfExisting()
+      const baseY =
+        maxBottom === null ? topologyConfig.initialPositions.slot.y : maxBottom + topologyConfig.layout.rowGap
 
       let startX = topologyConfig.initialPositions.provider.x
       if (options?.alignTo === 'leftmostEntry') {
@@ -1950,7 +1971,64 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
       }
       persistLayoutSnapshot(next)
     },
-    [persistLayoutSnapshot, sizesRef],
+    [canvasBottomOfExisting, persistLayoutSnapshot, sizesRef],
+  )
+
+  // 自动接入的新工作流（供应商保存后自动建的那条）：单独按自动布局摆一次，整块
+  // 落到已有内容下方两倍行距处——和现有工作流之间留一条明显的空档；已有节点一个
+  // 都不动。新节点还没量过尺寸，按插槽最小宽度/兜底尺寸参与布局。
+  const placeNewWorkflowBlock = useCallback(
+    (result: WorkflowCreated) => {
+      const ids = new Set<string>([result.entryId, result.slotId, ...result.slotIds])
+      const sizes = new Map<string, { width: number; height: number }>(sizesRef.current)
+      for (const id of ids) {
+        if (sizes.has(id)) continue
+        sizes.set(
+          id,
+          id === result.entryId
+            ? { width: topologyConfig.fallbackNodeSize.width, height: topologyConfig.fallbackNodeSize.height }
+            : { width: topologyConfig.render.slot.shellMinWidth, height: topologyConfig.fallbackNodeSize.height },
+        )
+      }
+      const local = layoutFlatCanvas(
+        canvasFromFlat(
+          result.topology.nodes.filter((n) => ids.has(n.id)),
+          result.topology.wires.filter((w) => ids.has(w.source) && ids.has(w.target)),
+        ),
+        [],
+        {
+          nodeGap: topologyConfig.layout.nodeGap,
+          rowGap: topologyConfig.layout.rowGap,
+          modelHubGap: topologyConfig.layout.modelHubGap,
+          groupGap: topologyConfig.layout.groupGap,
+          marginX: 0,
+          marginY: 0,
+          freeSlotRowWidthFactor: ALL_SLOT_TYPES.length + 2,
+          slotBaseWidth: topologyConfig.render.slot.shellMinWidth,
+        },
+        sizes,
+      )
+      const xs = Object.values(local).map((pos) => pos.x)
+      const ys = Object.values(local).map((pos) => pos.y)
+      if (xs.length === 0) return
+      const layout = layoutSnapshotRef.current
+      const bottom = canvasBottomOfExisting(ids)
+      const top =
+        bottom === null ? topologyConfig.initialPositions.slot.y : bottom + topologyConfig.layout.rowGap * 2
+      const entryXs = (tpRef.current?.nodes ?? [])
+        .filter((n) => isRequestEntry(n) && !ids.has(n.id))
+        .map((n) => layout[n.id]?.x)
+        .filter((x): x is number => typeof x === 'number')
+      const left = entryXs.length > 0 ? Math.min(...entryXs) : topologyConfig.initialPositions.provider.x
+      const minX = Math.min(...xs)
+      const minY = Math.min(...ys)
+      const next: LayoutSnapshot = { ...layout }
+      for (const [id, pos] of Object.entries(local)) {
+        next[id] = { x: left + (pos.x - minX), y: top + (pos.y - minY) }
+      }
+      persistLayoutSnapshot(next)
+    },
+    [canvasBottomOfExisting, persistLayoutSnapshot, sizesRef],
   )
 
   const handleAddEntry = useCallback(() => {
@@ -2171,17 +2249,10 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     beginFlowIsolationRef.current()
     setTopology(result.topology)
     markDirty()
-    // 新工作流单独占一行，横坐标对齐现有最左边的请求入口。
-    placeNewNodes(
-      [
-        { id: result.entryId, width: topologyConfig.fallbackNodeSize.width },
-        { id: result.slotId, width: topologyConfig.render.slot.shellMinWidth },
-        ...result.slotIds.map((id) => ({ id, width: topologyConfig.render.slot.shellMinWidth })),
-      ],
-      { alignTo: 'leftmostEntry' },
-    )
+    // 新工作流单独自动布局，整块放在已有内容下方一段空档里；已有节点位置不动。
+    placeNewWorkflowBlock(result)
     toast(t('toast.providerAdded', { name: pending.name }))
-  }, [t, commitHistory, setTopology, markDirty, placeNewNodes])
+  }, [t, commitHistory, setTopology, markDirty, placeNewWorkflowBlock])
 
   const handleAddButtonClick = useCallback(() => {
     const btn = addButtonRef.current

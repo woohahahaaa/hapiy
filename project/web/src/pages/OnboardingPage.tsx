@@ -803,14 +803,15 @@ export function OnboardingPage() {
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <StepDots step={step} />
-              {step < 3 && (
+            {/* 完成页不再显示步骤条：配置已经完成，两格勾选对用户没有信息量 */}
+            {step < 3 && (
+              <div className="flex items-center justify-between border-b border-border px-6 py-4">
+                <StepDots step={step} />
                 <span className="text-[11px] text-muted-foreground">
                   {t('steps.progress', { current: step })}
                 </span>
-              )}
-            </div>
+              </div>
+            )}
             <div className="px-6 py-6">
               {step === 1 && (
                 <ProviderStep
