@@ -207,7 +207,7 @@ export function BaseUrlSettings() {
                 {EXAMPLE_SOURCES.map((name) => (
                   <div key={name} className="grid gap-2">
                     <code className="rounded-lg border border-border bg-muted px-3 py-2 font-mono text-xs break-all">
-                      {baseUrl}/<span className="text-success">{`__${name}`}</span>/v1/chat/completions
+                      {baseUrl}/<span className="text-success">{`__${name}`}</span>/chat/completions
                     </code>
                     <p className="text-xs text-muted-foreground text-pretty">
                       {t('baseUrl.sourceExampleNotePrefix')}

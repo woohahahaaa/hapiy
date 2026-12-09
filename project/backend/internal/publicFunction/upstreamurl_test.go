@@ -89,3 +89,25 @@ func TestJoinUpstreamPath(t *testing.T) {
 		})
 	}
 }
+
+// TestFoldV1Path covers the endpoint-matching fold: the single /proxy entry
+// serves both "/x" and "/v1/x", so a declared "/v1/chat/completions" and a
+// request "/chat/completions" must compare equal. Only a leading /v1 segment
+// is folded; deeper or unrelated segments are untouched.
+func TestFoldV1Path(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"/v1/chat/completions", "/chat/completions"},
+		{"/chat/completions", "/chat/completions"},
+		{"/v1", "/"},
+		{"/v1/responses", "/responses"},
+		{"/responses", "/responses"},
+		{"/api/v1/chat", "/api/v1/chat"},
+		{"/v11/chat", "/v11/chat"},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := FoldV1Path(tc.in); got != tc.want {
+			t.Fatalf("FoldV1Path(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
