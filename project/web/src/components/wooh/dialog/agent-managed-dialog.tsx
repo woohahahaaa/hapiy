@@ -335,6 +335,31 @@ export function ManagedProviderDialog({
     })
   }
 
+  // 令牌下拉「点击创建」：建一个 hapiy 令牌，刷新列表并直接选中新 key，
+  // 绝不把 Select 停在哨兵值上。
+  const handleCreateToken = async () => {
+    if (creatingToken) return
+    setCreatingToken(true)
+    try {
+      const created = await createHapiyToken()
+      const list = await dashboardApi.listTokens({ limit: 1000, offset: 0 })
+      setTokens(list.tokens)
+      setApiKey(created.key)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : t('errors.saveFailed'))
+    } finally {
+      setCreatingToken(false)
+    }
+  }
+
+  const handleApiKeyChange = (value: string) => {
+    if (isCreateTokenValue(value)) {
+      void handleCreateToken()
+      return
+    }
+    setApiKey(value)
+  }
+
   const submit = async () => {
     if (!record) return
     const trimmed = name.trim()
@@ -537,13 +562,18 @@ export function ManagedProviderDialog({
                     {t('managedDialog.apiKeyLabel')}
                     <span className="ml-1 font-normal text-muted-foreground">{t('managedDialog.apiKeyRequiredSuffix')}</span>
                   </FieldLabel>
-                  <Select value={apiKey} onValueChange={setApiKey}>
+                  <Select value={apiKey} onValueChange={handleApiKeyChange}>
                     <SelectTrigger className="h-9 w-full text-xs">
                       <SelectValue placeholder={t('managedDialog.apiKeyPlaceholder')} />
                     </SelectTrigger>
                     <SelectContent>
                       {tokens.length === 0 ? (
-                        <SelectItem value="__none__" disabled>{t('managedDialog.noTokens')}</SelectItem>
+                        <>
+                          <SelectItem value="__none__" disabled>{t('managedDialog.noKey')}</SelectItem>
+                          <SelectItem value={CREATE_TOKEN_SENTINEL} disabled={creatingToken}>
+                            {creatingToken ? t('managedDialog.creatingToken') : t('managedDialog.createToken')}
+                          </SelectItem>
+                        </>
                       ) : (
                         tokens.map((token) => (
                           <SelectItem key={token.id} value={token.key}>
@@ -716,7 +746,7 @@ export function ManagedProviderDialog({
                                                   <SelectItem value="">{t('managedDialog.noSync')}</SelectItem>
                                                   {(() => {
                                                     const stored = storedSourceOf(sourceByEndpoint, g, m) ?? ''
-                                                    const candidates = providersForModel(snapshot, m)
+                                                    const candidates = providersByModel.get(m) ?? []
                                                     if (stored === '' || candidates.some((p) => p.providerName === stored)) return null
                                                     // 存值可能是历史 models.dev providerId：能解析出名称就显示名称。
                                                     const resolved = snapshot.find((r) => r.providerId === stored)?.providerName
@@ -727,7 +757,7 @@ export function ManagedProviderDialog({
                                                       </SelectItem>
                                                     )
                                                   })()}
-                                                  {providersForModel(snapshot, m).map((p) => (
+                                                  {(providersByModel.get(m) ?? []).map((p) => (
                                                     <SelectItem key={p.providerId} value={p.providerName}>
                                                       {p.providerName}{isModelsDevLab(m, p.providerId) ? t('managedDialog.officialSuffix') : ''}
                                                     </SelectItem>

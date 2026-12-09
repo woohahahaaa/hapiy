@@ -77,7 +77,8 @@
     "restoreValueAria": "Restore {{label}}",
     "deleteEndpointAria": "Delete Endpoint",
     "endpointHint": "Full request paths allowed for this model; empty means unrestricted. Separate multiple paths with spaces, commas or semicolons; a missing leading slash is added automatically. Click a path in the dropdown to switch to it, or type and leave the field to apply it — clearing it and leaving the field means unrestricted.",
-    "modelNamePlaceholder": "Model name"
+    "modelNamePlaceholder": "Model name",
+    "applyAll": "Apply to all"
   },
   "price": {
     "columnPrice": "Price",

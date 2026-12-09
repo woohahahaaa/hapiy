@@ -541,27 +541,11 @@ func runServe() {
 	proxyRelay.Use(middleware.OverloadProtection(nil))
 	proxyRelay.Use(func(c *gin.Context) {
 		service.SetProxyIngress(c)
-		// rest is everything after /proxy, e.g. "/chat/completions" or
-		// "/__opencode/chat/completions".
-		rest := c.Param("rest")
-		if strings.HasPrefix(rest, "/__") {
-			after := rest[3:]
-			if i := strings.Index(after, "/"); i >= 0 {
-				if src := after[:i]; src != "" {
-					service.SetSourceMark(c, "__"+src)
-				}
-				rest = after[i:]
-			} else {
-				if src := after; src != "" {
-					service.SetSourceMark(c, "__"+src)
-				}
-				rest = ""
-			}
+		mark, path := splitProxyRest(c.Param("rest"))
+		if mark != "" {
+			service.SetSourceMark(c, mark)
 		}
-		if rest == "" || rest[0] != '/' {
-			rest = "/" + rest
-		}
-		c.Request.URL.Path = rest
+		c.Request.URL.Path = path
 		c.Next()
 	})
 	proxyRelay.Use(middleware.TokenAuth(db))
@@ -727,6 +711,32 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 		c.Writer.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(c.Writer, req)
 	}
+}
+
+// splitProxyRest splits a request path captured after the /proxy prefix into
+// an optional source mark ("__<name>") and the remaining agent path. Both the
+// bare form ("/chat/completions") and the marked form
+// ("/__opencode/chat/completions") are accepted; the returned path always
+// starts with "/".
+func splitProxyRest(rest string) (mark, path string) {
+	if strings.HasPrefix(rest, "/__") {
+		after := rest[3:]
+		if i := strings.Index(after, "/"); i >= 0 {
+			if src := after[:i]; src != "" {
+				mark = "__" + src
+			}
+			rest = after[i:]
+		} else {
+			if src := after; src != "" {
+				mark = "__" + src
+			}
+			rest = ""
+		}
+	}
+	if rest == "" || rest[0] != '/' {
+		rest = "/" + rest
+	}
+	return mark, rest
 }
 
 // bearerTokenLookup resolves the caller's token name/user from an

@@ -1567,6 +1567,7 @@ export function ProviderValueList({ label, placeholder, values, onChange, stripT
 type ModelPriceCellProps = {
   readonly model: ProviderModel
   readonly onPatch: (patch: Partial<ProviderModel>) => void
+  readonly onApplyAll: (mode: PriceMode) => void
   readonly onInvalid: (anchor: HTMLElement | null) => void
   readonly referenceCandidates: ReadonlyArray<{ readonly providerId: string; readonly providerName: string }>
   readonly stale: boolean
@@ -1611,6 +1612,7 @@ export function applyPriceModeToAll(models: readonly ProviderModel[], mode: Pric
 function ModelPriceCell({
   model,
   onPatch,
+  onApplyAll,
   onInvalid,
   referenceCandidates,
   stale,
@@ -1619,14 +1621,14 @@ function ModelPriceCell({
 }: ModelPriceCellProps) {
   const { t } = useTranslation('provider')
   const mode: PriceMode = model.referenceProvider !== null ? 'reference' : model.prices !== null ? 'prices' : 'unset'
+  const [modeOpen, setModeOpen] = useState(false)
+  const modeLabels: Record<PriceMode, string> = {
+    prices: t('price.modePrices'),
+    reference: t('price.modeReference'),
+    unset: t('price.modeUnset'),
+  }
   const setMode = (next: PriceMode) => {
-    if (next === 'prices') {
-      onPatch({ prices: { input: '', cacheWrite: '', cacheRead: '', output: '' }, referenceProvider: null, referencePrices: null, referenceAt: null, ratePriceConfigId: null })
-    } else if (next === 'reference') {
-      onPatch({ prices: null, referenceProvider: model.referenceProvider ?? '', referencePrices: model.referencePrices ?? null, referenceAt: model.referenceAt ?? null, ratePriceConfigId: null })
-    } else {
-      onPatch({ prices: null, referenceProvider: null, referencePrices: null, referenceAt: null, ratePriceConfigId: null })
-    }
+    onPatch(priceModePatch(next, model))
   }
   const handlePriceChange = (key: keyof ModelPrices, raw: string) => {
     const prices = model.prices ?? { input: '', cacheWrite: '', cacheRead: '', output: '' }
@@ -1659,14 +1661,23 @@ function ModelPriceCell({
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <Select value={mode} onValueChange={(value) => setMode(value as PriceMode)}>
-        <SelectTrigger className="w-36 px-2 text-xs"><SelectPrimitive.Value /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="prices">{t('price.modePrices')}</SelectItem>
-          <SelectItem value="reference">{t('price.modeReference')}</SelectItem>
-          <SelectItem value="unset">{t('price.modeUnset')}</SelectItem>
-        </SelectContent>
-      </Select>
+      <Popover open={modeOpen} onOpenChange={setModeOpen}>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" className="w-36 justify-start px-2 text-xs font-normal">
+            <span className="truncate">{modeLabels[mode]}</span>
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="flex w-48 flex-col gap-0.5 p-2">
+          {(['prices', 'reference', 'unset'] as const).map((value) => (
+            <Button key={value} type="button" variant="ghost" size="sm" className="justify-start font-normal" onClick={() => { setMode(value); setModeOpen(false) }}>
+              {modeLabels[value]}
+            </Button>
+          ))}
+          <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => { onApplyAll(mode); setModeOpen(false) }}>
+            {t('form.applyAll')}
+          </Button>
+        </PopoverContent>
+      </Popover>
       {mode === 'prices' ? (
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {PRICE_FIELDS.map(({ key }) => (
