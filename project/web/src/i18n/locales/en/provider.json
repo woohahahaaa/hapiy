@@ -76,7 +76,7 @@
     "disableValueAria": "Disable {{label}}",
     "restoreValueAria": "Restore {{label}}",
     "deleteEndpointAria": "Delete Endpoint",
-    "endpointHint": "Paths allowed for this model; empty means unrestricted. Separate multiple paths with spaces, commas or semicolons.",
+    "endpointHint": "Empty means unrestricted. Separate multiple paths with spaces, commas or semicolons.",
     "modelNamePlaceholder": "Model name",
     "applyAll": "Apply to all"
   },
