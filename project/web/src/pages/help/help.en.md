@@ -4,7 +4,7 @@
 
 hapiy is a **self-hosted AI gateway and agent onboarding manager**: one API surface for every upstream model, and one click to point your AI coding tools at your own gateway instead of editing each client config by hand.
 
-- **Model gateway**: exposes OpenAI-compatible HTTP endpoints (`/v1/chat/completions`, `/v1/completions`, `/v1/embeddings`, `/v1/images/generations`, `/v1/audio/speech`, `/v1/audio/transcriptions`), so clients only change a Base URL and a token; internally it forwards requests along the "Forwarding Rules" to OpenAI-compatible, Anthropic-compatible, self-hosted or third-party upstreams.
+- **Model gateway**: exposes OpenAI-compatible HTTP endpoints (`/chat/completions`, `/completions`, `/embeddings`, `/images/generations`, `/audio/speech`, `/audio/transcriptions`), so clients only change a Base URL and a token; internally it forwards requests along the "Forwarding Rules" to OpenAI-compatible, Anthropic-compatible, self-hosted or third-party upstreams.
 - **Management**: providers and key pools, tokens and quota, request/response rewrite, concurrency control, failover and auto recovery, channel affinity.
 - **Monitoring & cost**: the activity monitor (active-requests panel at the bottom of Forwarding rules), usage logs, log capture, usage and cost statistics.
 - **Agent takeover**: take over config files of opencode, Codex, openclaw, WorkBuddy, DeepSeek Harness and more (locally or over SSH), writing the hapiy address and token into them.
@@ -13,7 +13,7 @@ All data lives in a local SQLite database; single-process deployment.
 
 A request's full journey: the client calls hapiy with `Authorization: Bearer hk-...` → token auth → the forwarding rules (request entry, switch, provider slots) pick a usable upstream provider and Key → request rewrite → concurrency control → upstream call → response rewrite → usage record written and usage accumulated.
 
-> Note: hapiy is a pass-through gateway; it does not change the OpenAI request/response format. Clients change two things: point the request URL at hapiy (for the OpenAI SDK, `base_url` is `http(s)://<hapiy address>/v1`) and replace the API Key with the `hk-` token created on the Tokens page.
+> Note: hapiy is a pass-through gateway; it does not change the OpenAI request/response format. Clients change two things: point the request URL at hapiy (for example `http(s)://<hapiy address>/proxy` as the base URL) and replace the API Key with the `hk-` token created on the Tokens page.
 
 hapiy is mainly about solving the problems agents hit while calling models: slow upstreams, rate limits, upstream errors, client bugs, and costs that are hard to estimate. There's a lot here, so hapiy is not a zero-learning-cost product—run through the typical scenarios below first and the rest gets easier.
 
@@ -69,7 +69,7 @@ Forwarding-rules changes save automatically; there is no save button.
 Send one request with the token you just created:
 
 ```bash
-curl http://<hapiy address>/v1/chat/completions \
+curl http://<hapiy address>/proxy/chat/completions \
   -H "Authorization: Bearer hk-your-token" \
   -H "Content-Type: application/json" \
   -d '{"model":"your-model-name","messages":[{"role":"user","content":"hello"}]}'

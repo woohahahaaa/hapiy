@@ -1044,7 +1044,7 @@ func buildGeneratedBlock(rule model.AgentTypeRule, jpaths model.AgentJsonPaths, 
 	if field := endpointFieldFor(protocol, providerRecs); field != "" {
 		url := strings.TrimSuffix(basePrefix, "/")
 		if !ruleAppendsPathItself(providerRecs) {
-			url += group.Endpoint
+			url += normalizeEndpoint(group.Endpoint)
 		}
 		_ = setDottedValue(block, field, url)
 	}
@@ -1453,6 +1453,17 @@ func applyModelInfoFromModelsDev(row modelsDevModel, mif model.AgentModelInfoFie
 // providerBlockName joins the root name and the group suffix.
 func providerBlockName(name, suffix string) string {
 	return strings.TrimSpace(name) + strings.TrimSpace(suffix)
+}
+
+// normalizeEndpoint guarantees a leading "/" so appending a manually typed
+// endpoint to a base URL never produces a malformed address (e.g.
+// ".../__srciochat/completions"). Empty endpoints are returned unchanged.
+func normalizeEndpoint(endpoint string) string {
+	ep := strings.TrimSpace(endpoint)
+	if ep == "" || ep[0] == '/' {
+		return ep
+	}
+	return "/" + ep
 }
 
 // settingSystemBaseURL stores the stable system-base-URL prefix configured

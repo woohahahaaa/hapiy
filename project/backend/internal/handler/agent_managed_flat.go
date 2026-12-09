@@ -242,7 +242,7 @@ func buildFlatGeneratedEntries(rule model.AgentTypeRule, group model.ManagedAgen
 		if urlField != "" {
 			url := strings.TrimSuffix(basePrefix, "/")
 			if !ruleAppendsPathItself(modelRecs) {
-				url += group.Endpoint
+				url += normalizeEndpoint(group.Endpoint)
 			}
 			_ = setDottedValue(cfg, urlField, url)
 		}

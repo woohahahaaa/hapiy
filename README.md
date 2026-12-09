@@ -46,7 +46,7 @@ hapiy 主要解决 Agent 调用模型时常见的问题：上游变慢、限流�
 
 | 方向 | 可以做什么 |
 | --- | --- |
-| 接口兼容 | 对外提供 OpenAI 兼容的接口（`/v1/chat/completions`、`/v1/embeddings`、`/v1/images/generations`、`/v1/audio/*` 等），客户端只需替换 Base URL 与 Key |
+| 接口兼容 | 对外提供 OpenAI 兼容的接口（`/chat/completions`、`/embeddings`、`/images/generations`、`/audio/*` 等），客户端只需替换 Base URL 与 Key |
 | 模型接入 | 接入官方 API、中转站与自建服务；一家供应商支持多个 Base URL 和多把 Key（按顺序 / 均衡轮换）、Endpoints 白名单、从上游拉取模型、按模型单独定价 |
 | 转发规则 | 用节点图描述请求路径，包含请求入口（开关 + 权重）、供应商插槽、条件开关与应急入口；支持自动保存、撤销重做和历史版本 |
 | 请求改写 | 按请求头或请求体条件匹配，串行执行设置值、删除字段、加前后缀、正则替换、复制/移动、大小写转换等十余种动作；可先在页面中测试再绑定 |
@@ -119,13 +119,13 @@ irm https://raw.githubusercontent.com/woohahahaaa/hapiy/main/install.ps1 | iex
 4. 发起第一次请求。将 `hk-你的令牌` 替换为令牌 Key，`你的模型名` 替换为已启用模型：
 
 ```bash
-curl http://<hapiy 地址>/v1/chat/completions \
+curl http://<hapiy 地址>/proxy/chat/completions \
   -H "Authorization: Bearer hk-你的令牌" \
   -H "Content-Type: application/json" \
   -d '{"model":"你的模型名","messages":[{"role":"user","content":"你好"}]}'
 ```
 
-客户端只需配置两处：Base URL 设为 `http(s)://<hapiy 地址>/v1`，API Key 使用令牌页生成的 `hk-` Key。完整说明见站内帮助（`/help`）。
+客户端只需配置两处：Base URL 设为 `http(s)://<hapiy 地址>/proxy`，API Key 使用令牌页生成的 `hk-` Key。完整说明见站内帮助（`/help`）。
 
 ---
 

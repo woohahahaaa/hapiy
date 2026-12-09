@@ -379,7 +379,11 @@ export function ManagedProviderDialog({
     // · 留空：提示并中止（否则会产生空 endpoint 的坏分组，保存必然失败）；
     // · 命中已有分组且未另填后缀：并入该分组，后缀/来源继承命中分组；
     // · 未命中：后缀自动取 endpoint 派生默认值（与普通分组一致），无需手填。
-    const manualNoneEp = (manualEndpoint['__none__'] ?? '').trim()
+    const manualNoneRaw = (manualEndpoint['__none__'] ?? '').trim()
+    // A hand-typed endpoint must lead with "/": otherwise the generated URL
+    // (baseURL + endpoint) is malformed and never matches a declared path.
+    const manualNoneEp =
+      manualNoneRaw !== '' && !manualNoneRaw.startsWith('/') ? '/' + manualNoneRaw : manualNoneRaw
     const noneTarget = manualNoneEp
       ? groups.find((g) => g.endpoint !== '__none__' && g.endpoint === manualNoneEp)
       : undefined
@@ -675,6 +679,13 @@ export function ManagedProviderDialog({
                                             value={manualEndpoint[g.endpoint] ?? ''}
                                             onChange={(e) =>
                                               setManualEndpoint((prev) => ({ ...prev, [g.endpoint]: e.target.value }))
+                                            }
+                                            onBlur={() =>
+                                              setManualEndpoint((prev) => {
+                                                const value = (prev[g.endpoint] ?? '').trim()
+                                                if (value === '' || value.startsWith('/')) return prev
+                                                return { ...prev, [g.endpoint]: '/' + value }
+                                              })
                                             }
                                             placeholder={t('managedDialog.manualEndpointPlaceholder')}
                                             className="h-7 w-full text-xs font-mono"

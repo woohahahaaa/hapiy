@@ -12,7 +12,7 @@
 
 hapiy 是一套 AI 网关与 Agent 接入管理器，运行在你自己的电脑或服务器上。
 
-对外，它提供统一的模型接口（与 OpenAI 兼容）：把各家模型来源接进来，客户端只需把 Base URL 指向 hapiy 一处，即可调用 `/v1/chat/completions`、`/v1/embeddings` 等接口。
+对外，它提供统一的模型接口（与 OpenAI 兼容）：把各家模型来源接进来，客户端只需把 Base URL 指向 hapiy 一处（如 `http(s)://<hapiy地址>/proxy`），即可调用 `/chat/completions`、`/embeddings` 等接口。
 
 对内，它按「转发规则」决定每个请求怎么走。一个请求的完整旅程：
 
@@ -20,7 +20,7 @@ hapiy 是一套 AI 网关与 Agent 接入管理器，运行在你自己的电脑
 
 所有数据保存在本机 SQLite，无需注册任何账号。
 
-> 提示：hapiy 不改动请求和响应的内容：请求体和响应体原样转发，鉴权换成上游的 Key（链路上有改写规则除外）。AI 工具接入只需改两处：Base URL 指向 hapiy（OpenAI SDK 的 `base_url` 填 `http(s)://<hapiy地址>/v1`），API Key 换成令牌页生成的 `hk-` 令牌。
+> 提示：hapiy 不改动请求和响应的内容：请求体和响应体原样转发，鉴权换成上游的 Key（链路上有改写规则除外）。AI 工具接入只需改两处：Base URL 指向 hapiy（如 `http(s)://<hapiy地址>/proxy`），API Key 换成令牌页生成的 `hk-` 令牌。
 
 ## 典型场景
 
@@ -72,7 +72,7 @@ hapiy 是一套 AI 网关与 Agent 接入管理器，运行在你自己的电脑
 用刚才的令牌发起一次请求：
 
 ```bash
-curl http://<hapiy地址>/v1/chat/completions \
+curl http://<hapiy地址>/proxy/chat/completions \
   -H "Authorization: Bearer hk-你的令牌" \
   -H "Content-Type: application/json" \
   -d '{"model":"你的模型名","messages":[{"role":"user","content":"你好"}]}'
