@@ -8,9 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/wooh/checkbox'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogScrollBody, DialogTitle } from '@/components/wooh/dialog'
-import { DropdownList } from '@/components/wooh/dropdown'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverAnchor, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { collectDeclaredEndpoints, normalizeEndpointPath, parseEndpointPaths, seedModelEndpointsFromProvider } from '@/lib/provider-endpoints'
 import { isRequestEntry } from '@/lib/flat-topology'
 import { joinModelListUrl, pickFetchModelKey } from '@/lib/provider-fetch'
@@ -870,20 +869,25 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
           }}
         />
       </PopoverAnchor>
-      <DropdownList
+      <PopoverContent
         align="start"
-        className="w-80"
-        options={options.map((path) => ({
-          value: path,
-          label: <span className="truncate">{path}</span>,
-          onSelect: () => commit(path),
-        }))}
-        hint={t('form.endpointHint')}
-        action={{ label: t('form.applyAll'), onClick: () => { onApplyAll(values); close() } }}
+        className="flex w-80 flex-col gap-2 p-2"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={(event) => { if (event.target instanceof Node && anchorRef.current?.contains(event.target)) event.preventDefault() }}
         onFocusOutside={(event) => { if (event.target instanceof Node && anchorRef.current?.contains(event.target)) event.preventDefault() }}
-      />
+      >
+        <div className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
+          {options.map((path) => (
+            <Button key={path} type="button" variant="ghost" size="sm" className="justify-start font-normal" onMouseDown={(event) => event.preventDefault()} onClick={() => commit(path)}>
+              <span className="truncate">{path}</span>
+            </Button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{t('form.endpointHint')}</p>
+        <Button type="button" variant="outline" size="sm" className="w-full" onMouseDown={(event) => event.preventDefault()} onClick={() => { onApplyAll(values); close() }}>
+          {t('form.applyAll')}
+        </Button>
+      </PopoverContent>
     </Popover>
   )
 }
@@ -1663,16 +1667,16 @@ function ModelPriceCell({
             <span className="truncate">{modeLabels[mode]}</span>
           </Button>
         </PopoverTrigger>
-        <DropdownList
-          align="start"
-          className="w-48 gap-0.5"
-          options={(['prices', 'reference', 'unset'] as const).map((value) => ({
-            value,
-            label: modeLabels[value],
-            onSelect: () => { setMode(value); setModeOpen(false) },
-          }))}
-          action={{ label: t('form.applyAll'), onClick: () => { onApplyAll(mode); setModeOpen(false) } }}
-        />
+        <PopoverContent align="start" className="flex w-48 flex-col gap-0.5 p-2">
+          {(['prices', 'reference', 'unset'] as const).map((value) => (
+            <Button key={value} type="button" variant="ghost" size="sm" className="justify-start font-normal" onClick={() => { setMode(value); setModeOpen(false) }}>
+              {modeLabels[value]}
+            </Button>
+          ))}
+          <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => { onApplyAll(mode); setModeOpen(false) }}>
+            {t('form.applyAll')}
+          </Button>
+        </PopoverContent>
       </Popover>
       {mode === 'prices' ? (
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
