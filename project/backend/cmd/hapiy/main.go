@@ -539,15 +539,7 @@ func runServe() {
 	// identical paths.
 	proxyRelay := r.Group("/proxy")
 	proxyRelay.Use(middleware.OverloadProtection(nil))
-	proxyRelay.Use(func(c *gin.Context) {
-		service.SetProxyIngress(c)
-		mark, path := splitProxyRest(c.Param("rest"))
-		if mark != "" {
-			service.SetSourceMark(c, mark)
-		}
-		c.Request.URL.Path = path
-		c.Next()
-	})
+	proxyRelay.Use(proxyIngressMiddleware())
 	proxyRelay.Use(middleware.TokenAuth(db))
 	{
 		// Any POST path is relayed; the provider `endpoints` whitelist
@@ -710,6 +702,23 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 		req.URL.Path = "/"
 		c.Writer.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(c.Writer, req)
+	}
+}
+
+// proxyIngressMiddleware prepares a request that arrived under /proxy for the
+// relay: it marks the ingress (so the client URL is rebuilt with the /proxy
+// prefix), captures the optional source mark from `/proxy/__<source>` into the
+// gin context, and hands the relay the agent's own path — `/proxy` plus the
+// mark stripped. Nothing the client sent is rewritten beyond the path.
+func proxyIngressMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		service.SetProxyIngress(c)
+		mark, path := splitProxyRest(c.Param("rest"))
+		if mark != "" {
+			service.SetSourceMark(c, mark)
+		}
+		c.Request.URL.Path = path
+		c.Next()
 	}
 }
 

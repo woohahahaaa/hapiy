@@ -37,6 +37,43 @@ func TestSplitProxyRest(t *testing.T) {
 	}
 }
 
+// TestProxyIngressRoutes pins the /proxy ingress: both the bare form and the
+// source-marked form route to the relay, with the mark captured in the gin
+// context and the agent's own path preserved for the handler.
+func TestProxyIngressRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cases := []struct {
+		uri      string
+		wantPath string
+		wantMark string
+	}{
+		{"/proxy/chat/completions", "/chat/completions", ""},
+		{"/proxy/__opencode/chat/completions", "/chat/completions", "__opencode"},
+		{"/proxy/v1/chat/completions", "/v1/chat/completions", ""},
+	}
+	for _, tc := range cases {
+		r := gin.New()
+		var gotPath, gotMark string
+		var gotProxy bool
+		g := r.Group("/proxy")
+		g.Use(proxyIngressMiddleware())
+		g.POST("/*rest", func(c *gin.Context) {
+			gotPath = c.Request.URL.Path
+			gotMark = service.SourceMark(c)
+			gotProxy = service.ProxyIngress(c)
+		})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, tc.uri, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: want 200, got %d", tc.uri, w.Code)
+		}
+		if gotPath != tc.wantPath || gotMark != tc.wantMark || !gotProxy {
+			t.Fatalf("%s: got path=%q mark=%q proxy=%v, want path=%q mark=%q proxy=true",
+				tc.uri, gotPath, gotMark, gotProxy, tc.wantPath, tc.wantMark)
+		}
+	}
+}
+
 // TestNoRouteLogsUnhandledRequest pins that a request no route could serve is
 // recorded as one failed usage row, while a normal SPA page load is not.
 func TestNoRouteLogsUnhandledRequest(t *testing.T) {
