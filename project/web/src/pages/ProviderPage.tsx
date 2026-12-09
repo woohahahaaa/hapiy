@@ -812,6 +812,12 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
   const anchorRef = useRef<HTMLInputElement | null>(null)
   const needle = (query ?? '').trim().toLowerCase()
   const options = needle === '' ? candidates : candidates.filter((path) => path.toLowerCase().includes(needle))
+  // Keep the input in step with the committed value: external writes (「应用到所有」
+  // rewriting this row, or a row re-seeded from the provider) must show up here.
+  // Typing changes only the local text, not display, so this never fights the user.
+  useEffect(() => {
+    setText(display)
+  }, [display])
   // close dismisses the dropdown without touching the typed text: blur
   // commits, so the close path must not restore the previous value first
   // (that would leave blur with nothing to commit).
@@ -884,7 +890,7 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t('form.endpointHint')}</p>
-        <Button type="button" variant="outline" size="sm" className="w-full" onMouseDown={(event) => event.preventDefault()} onClick={() => { onApplyAll(values); close() }}>
+        <Button type="button" variant="outline" size="sm" className="w-full" onMouseDown={(event) => event.preventDefault()} onClick={() => { onApplyAll(parseEndpointPaths(text)); close() }}>
           {t('form.applyAll')}
         </Button>
       </PopoverContent>
