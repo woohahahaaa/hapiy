@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hapiy/hapiy/internal/model"
+	"github.com/hapiy/hapiy/internal/publicFunction"
 )
 
 // Reasons carried by NoProviderError. The handler localizes per reason so
@@ -86,7 +87,9 @@ func (e *Engine) noProviderError(modelName, path string) *NoProviderError {
 			for p := range paths {
 				allowed[p] = struct{}{}
 			}
-			if _, ok := paths[path]; !ok {
+			// The plan stores the /v1-folded spelling; fold the request
+			// too so "/v1/x" and "/x" both match.
+			if _, ok := paths[publicfunction.FoldV1Path(path)]; !ok {
 				continue
 			}
 		}

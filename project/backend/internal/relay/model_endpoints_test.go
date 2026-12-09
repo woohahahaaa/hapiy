@@ -167,7 +167,7 @@ func TestNoProviderError_classifiesPathUnsupported(t *testing.T) {
 	if noProvider.Reason != NoProviderReasonPathUnsupported {
 		t.Fatalf("reason: want %s, got %s", NoProviderReasonPathUnsupported, noProvider.Reason)
 	}
-	if len(noProvider.AllowedPaths) != 1 || noProvider.AllowedPaths[0] != "/v1/chat/completions" {
+	if len(noProvider.AllowedPaths) != 1 || noProvider.AllowedPaths[0] != "/chat/completions" {
 		t.Fatalf("declared endpoints: %+v", noProvider.AllowedPaths)
 	}
 	if !errors.Is(err, ErrNoProvider) {

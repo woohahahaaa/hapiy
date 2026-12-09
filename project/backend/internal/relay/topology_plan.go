@@ -279,9 +279,9 @@ func decodeModelConfig(providerID, raw string, modelSet *map[string]struct{}, mo
 		for _, value := range arr {
 			if s, ok := value.(string); ok {
 				if s = strings.TrimSpace(s); s != "" {
-					eps[s] = struct{}{}
-					// Also accept the /v1-stripped spelling so a client
-					// that drops (or keeps) /v1 still matches.
+					// Store the /v1-stripped spelling: a single /proxy
+					// entry serves both "/x" and "/v1/x" (the client's SDK
+					// decides), and matching folds the request path too.
 					eps[publicfunction.FoldV1Path(s)] = struct{}{}
 				}
 			}
@@ -317,8 +317,7 @@ func decodeEndpointSet(providerID, raw string, dst *map[string]struct{}) error {
 	for _, entry := range entries {
 		if suffix, ok := entry["pathSuffix"].(string); ok {
 			if s := strings.TrimSpace(suffix); s != "" {
-				set[s] = struct{}{}
-				// Accept the /v1-stripped spelling too (see decodeModelConfig).
+				// Store the /v1-stripped spelling (see decodeModelConfig).
 				set[publicfunction.FoldV1Path(s)] = struct{}{}
 			}
 		}
