@@ -13,7 +13,6 @@ import {
   type HandleType,
   type FinalConnectionState,
   type ReactFlowInstance,
-  getNodesBounds,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { AppIcon } from '@/components/wooh/AppIcon'
@@ -1873,20 +1872,12 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
     rfInstanceRef.current?.fitView({ padding: 0.05, minZoom: 0.01, maxZoom: 64, duration: 300 })
   }, [])
 
-  // 右侧管理面板拖动/收起或窗口宽度变化后，画布宽度会变。等宽度稳定再把节点
-  // 整体移到视口中心（保持当前缩放，不打断用户的工作比例）；只响应宽度变化，
-  // 上下分割条改变高度时不触发。
-  const recenterViewOnResize = useCallback(() => {
-    const instance = rfInstanceRef.current
-    if (!instance) return
-    const currentNodes = instance.getNodes()
-    if (currentNodes.length === 0) return
-    const bounds = getNodesBounds(currentNodes)
-    instance.setCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, {
-      zoom: instance.getZoom(),
-      duration: 200,
-    })
-  }, [])
+  // 左侧 agent 面板展开/收起、右侧管理面板拖动/收起或窗口宽度变化后，画布宽度会变。
+  // 等宽度稳定再重新适配视口：节点全部可见并缩放到新的画布大小（fitView 同时居中）；
+  // 只响应宽度变化，上下分割条改变高度时不触发。
+  const refitViewOnResize = useCallback(() => {
+    handleFitAll()
+  }, [handleFitAll])
 
   useEffect(() => {
     const el = canvasContainerRef.current
@@ -1900,7 +1891,7 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        recenterViewOnResize()
+        refitViewOnResize()
       }, VIEW_RECENTER_DEBOUNCE_MS)
     })
     observer.observe(el)
@@ -1908,7 +1899,7 @@ const handleSelectionChange = useCallback((params: { nodes: Node[]; edges: Edge[
       observer.disconnect()
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [loading, error, recenterViewOnResize])
+  }, [loading, error, refitViewOnResize])
 
   // 已有节点的下边界：高度优先取画布 DOM 的实测值——页面刚挂载时尺寸表
   // （sizesRef）还是空的，兜底高度会把带供应商卡的高插槽算矮，新内容就会压上去。
