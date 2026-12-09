@@ -579,8 +579,8 @@ func runServe() {
 //     index.html fallback for client-side routes, 404 for unknown API paths);
 //     otherwise returns plain 404.
 //
-// The agent taxi prefix `/proxy/__<source>/<path>` is handled by real routes
-// registered in main (see proxyRelay), NOT here — running handlers inside the
+// The agent taxi ingress `/proxy/...` is handled by a real route registered in
+// main (see proxyRelay), NOT here — running handlers inside the
 // NoRoute callback is unsafe because gin pre-sets the 404 status on the
 // response writer before the callback runs, which leaks a 404 status line to
 // the client for streamed responses.
@@ -604,9 +604,9 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 			return true
 		}
 		expected := strings.TrimSpace(endpoint)
-		// The agent hits this through either the direct /v1 route or the
-		// /proxy/__<source> prefix (which no longer rewrites the path to /v1),
-		// so also accept the configured endpoint with its leading /v1 stripped:
+		// The agent hits this through the /proxy ingress (bare or
+		// `__<source>`-marked, which never rewrites the path to /v1), so also
+		// accept the configured endpoint with its leading /v1 stripped:
 		// `/models` must resolve the same list as `/v1/models`.
 		alternate := ""
 		if strings.HasPrefix(expected, "/v1/") {
