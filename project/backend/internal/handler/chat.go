@@ -778,7 +778,7 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 			// from read-only lookups and hand any change back to the user.
 			systemLines = append(systemLines,
 				"当前处于「聊天模式」：这是只读模式，只能查询和回答，不能新建、修改、删除、启停或恢复任何配置；"+
-					"不要调用任何写工具，也不要声称已经完成改动。用户要求改动时，说明需要切换到「执行模式」后再操作。")
+					"不要调用任何写工具，也不要声称已经完成改动。用户要求改动时，说明需要切换到「任务模式」后再操作。")
 		}
 		// The console's help document travels with every turn: it is the same
 		// text the Help page renders, so capability and how-to answers come
@@ -1025,7 +1025,7 @@ func SendChatMessage(db *gorm.DB, engine *relay.Engine, gatewayURL string) gin.H
 				if readOnly && !chatReadOnlyTools[call.Name] {
 					// Safety net: chat mode never runs a write, even if the
 					// model invents a tool it was not offered.
-					payload = `{"error":"当前是聊天模式（只读），不能执行写操作；请让用户切换到执行模式后再试"}`
+					payload = `{"error":"当前是聊天模式（只读），不能执行写操作；请让用户切换到任务模式后再试"}`
 				} else if strings.HasPrefix(call.Name, "ui_") {
 					actionType := strings.TrimPrefix(call.Name, "ui_")
 					action := nextAction(actionType, arguments)
