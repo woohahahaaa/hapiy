@@ -75,7 +75,7 @@
     "disableValueAria": "禁用{{label}}",
     "restoreValueAria": "恢复{{label}}",
     "deleteEndpointAria": "删除Endpoint",
-    "endpointHint": "该模型允许的完整请求路径，留空表示不限制。空格、逗号、分号分隔可填多个；没写开头的斜杠会自动补上。下拉里列出的路径点击可直接切换；也可输入后移开焦点即生效；清空后移开焦点回到不限路径。",
+    "endpointHint": "该模型允许的请求路径，留空不限制。多个用空格、逗号或分号分隔。",
     "modelNamePlaceholder": "模型名称",
     "applyAll": "应用到所有"
   },
