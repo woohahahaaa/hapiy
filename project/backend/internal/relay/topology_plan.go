@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hapiy/hapiy/internal/model"
+	"github.com/hapiy/hapiy/internal/publicFunction"
 	"gorm.io/gorm"
 )
 
@@ -279,6 +280,9 @@ func decodeModelConfig(providerID, raw string, modelSet *map[string]struct{}, mo
 			if s, ok := value.(string); ok {
 				if s = strings.TrimSpace(s); s != "" {
 					eps[s] = struct{}{}
+					// Also accept the /v1-stripped spelling so a client
+					// that drops (or keeps) /v1 still matches.
+					eps[publicfunction.FoldV1Path(s)] = struct{}{}
 				}
 			}
 		}
@@ -314,6 +318,8 @@ func decodeEndpointSet(providerID, raw string, dst *map[string]struct{}) error {
 		if suffix, ok := entry["pathSuffix"].(string); ok {
 			if s := strings.TrimSpace(suffix); s != "" {
 				set[s] = struct{}{}
+				// Accept the /v1-stripped spelling too (see decodeModelConfig).
+				set[publicfunction.FoldV1Path(s)] = struct{}{}
 			}
 		}
 	}

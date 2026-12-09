@@ -320,7 +320,8 @@
     "providerDisabled": " (disabled)",
     "providerMeta": "{{models}} models · {{endpoints}} endpoints",
     "noneMergeHint": "Matched an existing group “{{endpoint}}”{{suffixHint}}; leave this blank and save to merge automatically",
-    "noneMergeSuffixPart": " (suffix {{suffix}})"
+    "noneMergeSuffixPart": " (suffix {{suffix}})",
+    "saveAndSync": "Save & sync"
   },
   "versions": {
     "entry": "History",

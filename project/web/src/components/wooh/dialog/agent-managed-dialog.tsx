@@ -541,7 +541,7 @@ export function ManagedProviderDialog({
                 {t('common:action.delete')}
               </Button>
             )}
-            <Button onClick={() => void submit()}>{t('common:action.save')}</Button>
+            <Button onClick={() => void submit()}>{t('managedDialog.saveAndSync')}</Button>
           </>
         }>
           {loading ? (

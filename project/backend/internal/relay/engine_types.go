@@ -7,6 +7,7 @@ import (
 
 	"github.com/hapiy/hapiy/internal/affinity"
 	"github.com/hapiy/hapiy/internal/model"
+	"github.com/hapiy/hapiy/internal/publicFunction"
 	"gorm.io/gorm"
 )
 
@@ -51,7 +52,12 @@ func (p *ExecutionPlan) AllowsPath(model, path string) bool {
 	if !restricted {
 		return true
 	}
-	_, ok := paths[path]
+	if _, ok := paths[path]; ok {
+		return true
+	}
+	// A declared "/v1/x" matches a bare "/x" request and vice versa, so the
+	// single /proxy entry serves both spellings.
+	_, ok := paths[publicfunction.FoldV1Path(path)]
 	return ok
 }
 

@@ -255,8 +255,9 @@ func Relay(db *gorm.DB, engine *relay.Engine) gin.HandlerFunc {
 		allowed := relay.PathsForModel(provider, relayReq.Model)
 		if len(allowed) > 0 {
 			matched := false
+			foldedPath := publicfunction.FoldV1Path(relayReq.Path)
 			for _, p := range allowed {
-				if relayReq.Path == p {
+				if relayReq.Path == p || foldedPath == publicfunction.FoldV1Path(p) {
 					matched = true
 					break
 				}

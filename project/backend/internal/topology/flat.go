@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/hapiy/hapiy/internal/publicFunction"
 )
 
 // NodeKind is the flat topology node type. A "request entry" carries the
@@ -619,12 +621,21 @@ func providerSupports(ref ProviderRef, model, path string) bool {
 			return false
 		}
 	}
+	// A declared "/v1/x" matches a bare "/x" request and vice versa, so the
+	// single /proxy entry serves both spellings.
+	folded := publicfunction.FoldV1Path(path)
 	if modelPaths, ok := ref.ModelPaths[model]; ok && len(modelPaths) > 0 {
-		_, ok := modelPaths[path]
+		if _, ok := modelPaths[path]; ok {
+			return true
+		}
+		_, ok := modelPaths[folded]
 		return ok
 	}
 	if len(ref.Paths) > 0 {
-		if _, ok := ref.Paths[path]; !ok {
+		if _, ok := ref.Paths[path]; ok {
+			return true
+		}
+		if _, ok := ref.Paths[folded]; !ok {
 			return false
 		}
 	}

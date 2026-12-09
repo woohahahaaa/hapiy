@@ -55,6 +55,22 @@ func JoinUpstreamPath(baseURL, reqPath string) string {
 	return parsed.JoinPath(relative).String()
 }
 
+// FoldV1Path collapses a leading "/v1" segment so an endpoint declared as
+// "/v1/chat/completions" and a request path "/chat/completions" compare
+// equal. The relay exposes a single /proxy entry, so a client may or may not
+// keep the /v1 (the SDK decides), yet both spellings must reach the same
+// provider. Used only for endpoint matching: the relayed path is forwarded
+// unchanged (JoinUpstreamPath already removes a doubled /v1 upstream).
+func FoldV1Path(p string) string {
+	if p == "/v1" {
+		return "/"
+	}
+	if strings.HasPrefix(p, "/v1/") {
+		return p[len("/v1"):]
+	}
+	return p
+}
+
 // splitPathSegments splits a URL path into its non-empty segments so overlap
 // checks are segment-aligned ("/api2" never matches "/api").
 func splitPathSegments(p string) []string {

@@ -307,7 +307,8 @@
     "providerDisabled": "（禁用）",
     "providerMeta": "{{models}}模型 · {{endpoints}} Endpoint",
     "noneMergeHint": "已匹配到同名分组「{{endpoint}}」{{suffixHint}}，此处留空保存将自动合并",
-    "noneMergeSuffixPart": "（命名后缀{{suffix}}）"
+    "noneMergeSuffixPart": "（命名后缀{{suffix}}）",
+    "saveAndSync": "保存并同步"
   },
   "versions": {
     "entry": "历史版本",
