@@ -10,12 +10,13 @@
 //     ZenWindowMaterialView）。页面自己用半透明背景（rgba/transparent）就能
 //     透出玻璃；页面不透明时玻璃只在标题栏/露出处显形。
 //   - kFrameless：隐藏标题栏只剩红绿灯。顶部留出 kDragHeight px 的空白带（来自
-//     woohkit.json 的 shell.dragHeight），页面从它下方开始；空白带是窗口背景，
-//     按下即拖窗口（DragBandView.mouseDownCanMoveWindow + isMovableByWindowBackground），
-//     颜色跟着页面顶部实际显示的颜色走（左右两处，侧栏布局就是两段；bgScript 报给
-//     外壳，页面不用改）；页面全透明时它保持毛玻璃。fullSizeContentView 的隐形标题栏那 28px 实际拖不动
+//     woohkit.json 的 shell.dragHeight），页面从它下方开始；这条带子就是我们的
+//     「标题栏」（DragBandView），鼠标自己处理：按下按住挪 = 拖窗（performDrag），
+//     双击 = 系统设置里「双击标题栏」的动作（默认最大化/还原）；颜色跟着页面顶部
+//     实际显示的颜色走（左右两处，侧栏布局就是两段；bgScript 报给外壳，页面不用改）；
+//     页面全透明时它保持毛玻璃。fullSizeContentView 的隐形标题栏那 28px 实际拖不动
 //     （WKWebView 把鼠标事件全吃了），所以 kFrameless 时还会注入 drag script：
-//     顶部 40px 的非交互处按住挪 = 原生 performDrag 拖窗，双击 = 最大化/还原
+//     顶部 40px 的非交互处按住挪 = 原生 performDrag 拖窗，双击 = 同一个双击动作
 //     （下文的 dragScript / DragBroker）。
 //
 // 本文件只写通用逻辑；应用名/端口/主题色/外观来自构建时生成的 Config.swift
@@ -33,8 +34,24 @@ final class GlassWebView: WKWebView {
     }
 }
 
+/// 双击「标题栏」（顶部留白带）时执行的动作：跟随系统设置「双击窗口标题栏时」
+/// ——最大化（默认）/ 最小化 / 无动作。macOS 上「最大化」= performZoom
+/// （跟绿色按钮一样填满可视区、不进全屏）。页面顶部那 40px 的双击（dragScript）
+/// 也走这里，两处行为一致。
+func performTitlebarDoubleClick(on window: NSWindow?) {
+    guard let window = window else { return }
+    switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+    case "Minimize": window.miniaturize(nil)
+    case "None":     break
+    default:         window.performZoom(nil)
+    }
+}
+
 /// DragBandView — 无边框时顶部那 kDragHeight px 的留白带（页面让开的一段）：
-/// 按住它就等于按住窗口背景（mouseDownCanMoveWindow），原生拖窗、双击最大化照旧。
+/// 它就是我们替掉原生标题栏的那条「标题栏」，鼠标自己处理：按下按住挪 = 拖窗
+/// （performDrag），双击 = 系统设置里「双击标题栏」的动作（默认最大化/还原）。
+/// 之前靠 mouseDownCanMoveWindow 让 AppKit 拖窗，那种走法收不到双击 —— 带子上
+/// 双击一直没反应（页面里那 40px 的双击是 dragScript 另外管的，所以「别的地方行」）。
 /// 颜色是页面自己报的（bgScript → DragBroker → applyBandColor）：顶部左、右两处
 /// 实际显示的颜色（侧栏布局就是「左段侧栏色 + 右段内容色」，见 bandSplit），
 /// 半透明底色（玻璃）照原样带 alpha 叠在毛玻璃上；页面没底色就什么都不画，
@@ -51,9 +68,21 @@ final class DragBandView: NSView {
     var bandSplit: CGFloat = 1 {
         didSet { needsDisplay = true }
     }
-    override var mouseDownCanMoveWindow: Bool { true }
+    // 自己处理鼠标（见类注释）：不再交给 AppKit 的窗口背景拖动，因为它不认双击。
+    override var mouseDownCanMoveWindow: Bool { false }
     override var isOpaque: Bool {
         (bandColor?.alphaComponent ?? 0) >= 1 && (bandColor2?.alphaComponent ?? 1) >= 1
+    }
+
+    /// 非激活时也接受第一下点击（跟真标题栏一样，不然要先点一下激活窗口）。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            performTitlebarDoubleClick(on: window)
+            return
+        }
+        window?.performDrag(with: event)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -513,7 +542,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
     private func handleDragMessage(_ kind: String) {
         guard let win = window else { return }
         if kind == "dblclick" {
-            win.performZoom(nil)   // 拖动带双击：最大化/还原，同标题栏
+            // 页面顶部那 40px 的双击：跟顶部留白带同一套动作（performTitlebarDoubleClick）。
+            performTitlebarDoubleClick(on: win)
             return
         }
         if let event = NSApplication.shared.currentEvent,

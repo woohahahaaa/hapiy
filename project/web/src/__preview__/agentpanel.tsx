@@ -116,7 +116,7 @@ function Demo({ dark, empty }: { dark: boolean; empty: boolean }) {
             initialMessages={empty ? [] : seed}
             onSend={async (text) => {
               await wait(700)
-              return `收到：${text}\n\n这是预览页的假回复；真实回复由 /v1/chat/completions 返回。`
+              return `收到：${text}\n\n这是预览页的假回复；真实回复经 /proxy 网关转发返回。`
             }}
           />
         </div>

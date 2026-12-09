@@ -27,7 +27,7 @@ export type AgentModelPickerProps = {
 
 // AgentModelPicker picks the model only. How the request reaches a provider is
 // the gateway's decision (topology + failover), exactly like an external client
-// calling /v1/chat/completions — there is no per-chat provider pin. 直连 is the
+// calling through /proxy — there is no per-chat provider pin. 直连 is the
 // only channel that skips the gateway, and its dialog says so.
 export function AgentModelPicker({ models, model, direct = null, unavailable = false, onRefresh, onChange }: AgentModelPickerProps) {
   const { t } = useTranslation('agentPanel')

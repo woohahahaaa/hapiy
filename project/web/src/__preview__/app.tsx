@@ -417,7 +417,7 @@ function DetailFields({ row }: { row: Row }) {
       <FieldGroup>
         <Field label={t('detail.requestId')} value={`req_${row.time.replaceAll(':', '')}`} />
         <Field label={t('detail.providerKey')} value={row.provider ?? '-'} />
-        <Field className="col-span-2" label={t('detail.downstreamUrl')} value="https://api.hapiy.local/v1/chat/completions" />
+        <Field className="col-span-2" label={t('detail.downstreamUrl')} value="https://hapiy.local/proxy/chat/completions" />
         <Field className="col-span-2" label={t('detail.upstreamUrl')} value={`https://api.${(row.provider ?? 'openai').toLowerCase()}.com/v1/chat/completions`} />
       </FieldGroup>
       <FieldGroup>

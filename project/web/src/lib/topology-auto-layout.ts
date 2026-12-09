@@ -17,7 +17,7 @@ const SLOT_RANK: Record<string, number> = {
 
 // The model block never exceeds this multiple of the workflow (right side)
 // height; the models wrap into right-aligned rows to fit.
-const MODEL_BLOCK_HEIGHT_FACTOR = 2
+const MODEL_BLOCK_HEIGHT_FACTOR = 3
 
 export function rankOfNode(node: Node): number {
   if (node.type === 'modelHub') return -1

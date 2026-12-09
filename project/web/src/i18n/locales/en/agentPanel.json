@@ -39,7 +39,6 @@
   "subtitle": "Chat",
   "open": "Open chat",
   "resize": "Resize the chat panel",
-  "notWired": "The chat backend is not wired yet. The next step is /v1/chat/completions; this message is a placeholder.",
   "newChat": "New chat",
   "history": "History",
   "noThreads": "No conversations yet",
