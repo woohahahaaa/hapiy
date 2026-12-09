@@ -212,6 +212,12 @@ func runServe() {
 		log.Printf("================================================================")
 	}
 
+	// A fresh install always has one usable key to paste into an agent; the
+	// key itself stays random per install. Existing tokens are never touched.
+	if err := handler.EnsureDefaultToken(db); err != nil {
+		log.Printf("Warning: Failed to ensure default token: %v", err)
+	}
+
 	// Initialize relay engine (loads providers and compiles execution plans)
 	if err := handler.RebuildFlatAssignmentsIfNeeded(db); err != nil {
 		log.Fatalf("Failed to rebuild topology assignments: %v", err)
@@ -511,40 +517,47 @@ func runServe() {
 			dashboardAuthed.POST("/chat/ui-actions/:id/result", handler.CompleteChatUIAction())
 		}
 
-		// Relay endpoints (token auth). Every POST under /v1 is accepted by a
-		// parameterised route pair instead of a hardcoded endpoint list: the
-		// relay forwards the request path verbatim (upstream URL = provider
-		// base URL + request path) and the provider-level `endpoints` whitelist
-		// decides which paths a provider actually serves. Adding a new
-		// upstream API shape (e.g. /v1/responses) therefore needs no change
-		// here — only a provider whose endpoints allow it. Static POST routes
-		// registered on this group (e.g. /v1/dashboard/...) still win over
-		// this pair.
-		relayGroup := v1.Group("")
-		relayGroup.Use(middleware.OverloadProtection(nil))
-		relayGroup.Use(middleware.TokenAuth(db))
-		{
-			relayGroup.POST("/:endpoint", handler.Relay(db, engine))
-			relayGroup.POST("/:endpoint/*rest", handler.Relay(db, engine))
-		}
+		// The relay ingress lives only under /proxy now (see proxyRelay
+		// below). It used to also be mounted on this /v1 group; that pair was
+		// retired so there is a single public entry. /v1 keeps only the
+		// dashboard API, plus the own-model-list GET handled by
+		// noRouteHandler.
 	}
 
-	// Agent taxi prefix (`/proxy/__<source>/...`): the source mark is kept in
-	// the gin context (service.SetSourceMark) and the prefix itself is
-	// stripped, leaving the agent's own request path untouched — e.g. opencode
-	// posts `/proxy/__opencode/chat/completions` and the relay then works with
-	// `/chat/completions`. The mark is never injected as a request header, so
-	// nothing the client sent is modified. The path is deliberately NOT
-	// normalized to /v1: dispatch matches the provider's declared endpoint
-	// against exactly what the agent sent, and the relay appends that same
-	// path to the upstream base URL. The Vite dev server forwards the prefix
-	// unchanged so dev and production see identical paths.
-	proxyRelay := r.Group("/proxy/__:source")
+	// Agent taxi entry (`/proxy/...`). Both the bare form
+	// (`/proxy/chat/completions`) and the source-marked form
+	// (`/proxy/__<source>/chat/completions`) are accepted: the optional mark
+	// is kept in the gin context (service.SetSourceMark) and the `/proxy`
+	// prefix (plus the mark, when present) is stripped, leaving the agent's
+	// own request path untouched — e.g. opencode points its base URL at
+	// `<gateway>/proxy` and posts `/chat/completions`. The mark is never
+	// injected as a request header, so nothing the client sent is modified.
+	// The path is deliberately NOT normalized to /v1: dispatch matches the
+	// provider's declared endpoint against exactly what the agent sent, and
+	// the relay appends that same path to the upstream base URL. The Vite dev
+	// server forwards the prefix unchanged so dev and production see
+	// identical paths.
+	proxyRelay := r.Group("/proxy")
 	proxyRelay.Use(middleware.OverloadProtection(nil))
 	proxyRelay.Use(func(c *gin.Context) {
-		src := c.Param("source")
-		service.SetSourceMark(c, "__"+src)
-		rest := c.Request.URL.Path[len("/proxy/__"+src):]
+		service.SetProxyIngress(c)
+		// rest is everything after /proxy, e.g. "/chat/completions" or
+		// "/__opencode/chat/completions".
+		rest := c.Param("rest")
+		if strings.HasPrefix(rest, "/__") {
+			after := rest[3:]
+			if i := strings.Index(after, "/"); i >= 0 {
+				if src := after[:i]; src != "" {
+					service.SetSourceMark(c, "__"+src)
+				}
+				rest = after[i:]
+			} else {
+				if src := after; src != "" {
+					service.SetSourceMark(c, "__"+src)
+				}
+				rest = ""
+			}
+		}
 		if rest == "" || rest[0] != '/' {
 			rest = "/" + rest
 		}
@@ -553,10 +566,9 @@ func runServe() {
 	})
 	proxyRelay.Use(middleware.TokenAuth(db))
 	{
-		// Same generic endpoint pair as /v1: any POST path is relayed and the
-		// provider `endpoints` whitelist decides what is actually servable.
-		proxyRelay.POST("/:endpoint", handler.Relay(db, engine))
-		proxyRelay.POST("/:endpoint/*rest", handler.Relay(db, engine))
+		// Any POST path is relayed; the provider `endpoints` whitelist
+		// decides what is actually servable.
+		proxyRelay.POST("/*rest", handler.Relay(db, engine))
 	}
 
 	// Production mode: serve the built frontend from the same Go origin so
@@ -629,12 +641,32 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 		return true
 	}
 
+	// logUnhandled records one failed usage row for a request no route could
+	// serve, so an unrecognized path still shows up in 使用记录 instead of
+	// vanishing. Only requests that answer 404 (never the SPA/static fallback)
+	// are recorded.
+	logUnhandled := func(c *gin.Context) {
+		method := c.Request.Method
+		reqPath := c.Request.URL.Path
+		name, userID := bearerTokenLookup(db, c.GetHeader("Authorization"))
+		service.LogRelayFailure(service.LogRelayFailureInput{
+			UserID:        userID,
+			TokenName:     name,
+			RequestID:     c.GetString("request_id"),
+			IP:            c.ClientIP(),
+			DownstreamURL: service.RequestURL(c, "", reqPath),
+			Source:        service.ResolveSourceMark("", reqPath),
+			Error:         fmt.Errorf("无法处理的请求（未匹配任何入口）：%s %s", method, reqPath),
+		})
+	}
+
 	return func(c *gin.Context) {
 		if modelList(c) {
 			return
 		}
 		if webDist == "" {
 			if c.Request.Method != http.MethodGet {
+				logUnhandled(c)
 				c.String(http.StatusNotFound, "404 page not found")
 				return
 			}
@@ -644,6 +676,7 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 				return
 			}
 			expected := strings.TrimSpace(endpoint)
+			logUnhandled(c)
 			if expected == "" {
 				c.JSON(http.StatusNotFound, gin.H{"error": "模型列表接口未配置", "code": "OWN_MODEL_LIST_ENDPOINT_UNCONFIGURED"})
 				return
@@ -670,6 +703,7 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 			strings.HasPrefix(p, "/metrics") ||
 			strings.HasPrefix(p, "/v1") ||
 			strings.HasPrefix(p, "/proxy") {
+			logUnhandled(c)
 			c.String(http.StatusNotFound, "404 page not found")
 			return
 		}
@@ -681,9 +715,39 @@ func noRouteHandler(db *gorm.DB, engine *relay.Engine, webDist string) gin.Handl
 			fileServer.ServeHTTP(c.Writer, c.Request)
 			return
 		}
+		// A non-GET request can never be a client-side route: answer 404 and
+		// record it instead of serving index.html for it.
+		if c.Request.Method != http.MethodGet {
+			logUnhandled(c)
+			c.String(http.StatusNotFound, "404 page not found")
+			return
+		}
 		req := c.Request.Clone(c.Request.Context())
 		req.URL.Path = "/"
 		c.Writer.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(c.Writer, req)
 	}
+}
+
+// bearerTokenLookup resolves the caller's token name/user from an
+// Authorization: Bearer header when no middleware has authenticated the
+// request yet (e.g. a path no route matched). Best-effort: a malformed or
+// unknown key yields empty strings, never an error.
+func bearerTokenLookup(db *gorm.DB, authHeader string) (name, userID string) {
+	if db == nil || authHeader == "" {
+		return "", ""
+	}
+	parts := strings.SplitN(authHeader, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return "", ""
+	}
+	key := strings.TrimSpace(parts[1])
+	if key == "" {
+		return "", ""
+	}
+	var token model.Token
+	if err := db.Where("key = ?", key).First(&token).Error; err != nil {
+		return "", ""
+	}
+	return token.Name, token.UserID
 }

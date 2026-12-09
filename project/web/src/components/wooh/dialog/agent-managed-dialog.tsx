@@ -48,6 +48,19 @@ function groupHits(g: ManagedEndpointGroup): readonly string[] {
 const defaultSuffixOf = (endpoint: string): string =>
   endpoint === '__none__' ? '' : endpoint.replaceAll('/', '_')
 
+// 令牌下拉空状态的哨兵值：选中它即新建一个名为 hapiy 的令牌并选用。
+export const CREATE_TOKEN_SENTINEL = '__create__'
+
+// isCreateTokenValue 判断下拉选中项是否为「点击创建」哨兵。
+export function isCreateTokenValue(value: string): boolean {
+  return value === CREATE_TOKEN_SENTINEL
+}
+
+// createHapiyToken 新建一个名为 hapiy 的接入令牌（下拉「点击创建」使用）。
+export function createHapiyToken(): Promise<Token> {
+  return dashboardApi.createToken({ name: 'hapiy', quota: null, status: true })
+}
+
 export function ManagedProviderDialog({
   open,
   onOpenChange,
@@ -79,6 +92,8 @@ export function ManagedProviderDialog({
   // 二次确认：是否显示「删除该托管 provider」确认框。
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  // 「点击创建」令牌的进行中标记：创建期间禁用该下拉项，避免重复提交。
+  const [creatingToken, setCreatingToken] = useState(false)
 
   useEffect(() => {
     if (!open || !record) return
@@ -189,9 +204,25 @@ export function ManagedProviderDialog({
     () => deriveGroups(deferredChecked),
     [options, deferredChecked, storedGroups, endpointRules],
   )
+  // 手填 endpoint 也走延迟值：输入框实时绑定原始值，分组名/合并提示等
+  // 派生结果等空闲再算，避免每次按键都带动整窗重渲染。
+  const deferredManualEndpoint = useDeferredValue(manualEndpoint)
+  // 每个模型行的候选来源一次性算好并缓存（键：快照 + 分组），行渲染只查
+  // 表；否则每次输入都会对每个模型行重扫一遍 models.dev 快照。
+  const providersByModel = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof providersForModel>>()
+    if (snapshot === null) return map
+    for (const g of deferredGroups) {
+      for (const m of g.modelNames) {
+        if (m === '' || map.has(m)) continue
+        map.set(m, providersForModel(snapshot, m))
+      }
+    }
+    return map
+  }, [snapshot, deferredGroups])
   // 未配置 endpoint 组手动填写的 endpoint 命中已有分组时，把命中分组的
   // 后缀作为占位提示（留空保存即自动合并进该分组）。
-  const manualNoneEndpoint = (manualEndpoint['__none__'] ?? '').trim()
+  const manualNoneEndpoint = (deferredManualEndpoint['__none__'] ?? '').trim()
   const noneMergeTarget = manualNoneEndpoint
     ? deferredGroups.find((g) => g.endpoint !== '__none__' && g.endpoint === manualNoneEndpoint)
     : undefined

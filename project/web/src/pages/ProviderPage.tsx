@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/wooh/checkbox'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogScrollBody, DialogTitle } from '@/components/wooh/dialog'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { collectDeclaredEndpoints, normalizeEndpointPath, parseEndpointPaths, seedModelEndpointsFromProvider } from '@/lib/provider-endpoints'
 import { isRequestEntry } from '@/lib/flat-topology'
 import { joinModelListUrl, pickFetchModelKey } from '@/lib/provider-fetch'
@@ -89,6 +89,16 @@ function emptyProviderModel(model = ''): ProviderModel {
     referenceAt: null,
     prices: null,
   }
+}
+
+// mergeSelectedModels rebuilds the model rows for a replace-style selection: a
+// selected id that already has a row keeps that row with every field intact
+// (endpoints, rate, price config, reference snapshot), ids that are no longer
+// selected are dropped, and newly selected ids get an empty row. The order of
+// the selection is preserved (iterate ids, reuse the existing row when present).
+export function mergeSelectedModels(current: readonly ProviderModel[], ids: readonly string[]): readonly ProviderModel[] {
+  const byId = new Map(current.map((model) => [model.model, model]))
+  return ids.map((id) => byId.get(id) ?? emptyProviderModel(id))
 }
 
 function agentRequestID(payload: Readonly<Record<string, unknown>>): string {
@@ -781,10 +791,11 @@ export function ProviderPage() {
 // all separate multiple paths, a missing leading slash is added on commit, and
 // the committed value is shown space-separated. Enter commits too (for
 // keyboard users), Escape discards, and an empty value means unrestricted.
-function ModelEndpointEditor({ values, candidates, onChange }: {
+function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
   readonly values: readonly string[]
   readonly candidates: readonly string[]
   readonly onChange: (values: readonly string[]) => void
+  readonly onApplyAll: (values: readonly string[]) => void
 }) {
   const { t } = useTranslation('provider')
   const display = values.join(' ')
@@ -873,6 +884,9 @@ function ModelEndpointEditor({ values, candidates, onChange }: {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t('form.endpointHint')}</p>
+        <Button type="button" variant="outline" size="sm" className="w-full" onMouseDown={(event) => event.preventDefault()} onClick={() => { onApplyAll(values); close() }}>
+          {t('form.applyAll')}
+        </Button>
       </PopoverContent>
     </Popover>
   )
@@ -1167,6 +1181,17 @@ function ProviderForm({ provider, draft, autoSave, onSave, isSaving, useKey, onU
     })
   }
 
+  // 应用到所有：把同一份字段补丁写进每一行（「全部模型」即 form.models 的每一行）。
+  const patchAllModels = (patch: Partial<ProviderModel>) => {
+    setForm((current) => ({ ...current, models: current.models.map((model) => ({ ...model, ...patch })) }))
+  }
+
+  // 价格模式应用到所有：逐行复用单行的模式切换逻辑（reference 模式保留各自
+  // 已有的参考供应商与快照，而不是套用某一行的值）。
+  const handleApplyPriceModeAll = (mode: PriceMode) => {
+    setForm((current) => ({ ...current, models: applyPriceModeToAll(current.models, mode) }))
+  }
+
   const removeModel = (index: number) => {
     setForm((current) => ({ ...current, models: current.models.filter((_, i) => i !== index) }))
   }
@@ -1230,7 +1255,7 @@ function ProviderForm({ provider, draft, autoSave, onSave, isSaving, useKey, onU
   const handleConfirmAddModels = (ids: readonly string[], replace?: boolean) => {
     const additions: ProviderModel[] = ids.map((id) => ({ ...emptyProviderModel(id) }))
     if (replace) {
-      setForm((current) => ({ ...current, models: additions }))
+      setForm((current) => ({ ...current, models: mergeSelectedModels(current.models, ids) }))
     } else {
       const existingIds = new Set(form.models.map((model) => model.model))
       const filtered = additions.filter((a) => !existingIds.has(a.model))
@@ -1315,13 +1340,14 @@ function ProviderForm({ provider, draft, autoSave, onSave, isSaving, useKey, onU
                   <ModelPriceCell
                     model={model}
                     onPatch={(patch) => patchModel(index, patch)}
+                    onApplyAll={handleApplyPriceModeAll}
                     onInvalid={(anchor) => showPriceError(anchor)}
                     referenceCandidates={referenceCandidates}
                     stale={referenceStaleFor(model)}
                     snapshotLoading={refSnapshot === null}
                     onPickReference={(name) => pickReference(index, name)}
                   />
-                  <ModelEndpointEditor values={model.endpoints} candidates={endpointCandidates} onChange={(endpoints) => patchModel(index, { endpoints })} />
+                  <ModelEndpointEditor values={model.endpoints} candidates={endpointCandidates} onChange={(endpoints) => patchModel(index, { endpoints })} onApplyAll={(endpoints) => patchAllModels({ endpoints })} />
                   <Button type="button" variant="ghost" size="icon" disabled={isPhantom} onClick={() => removeModel(index)}><AppIcon name="delete" /></Button>
                 </div>
               )
@@ -1553,6 +1579,25 @@ type ModelPriceCellProps = {
 }
 
 type PriceMode = 'prices' | 'reference' | 'unset'
+
+// priceModePatch is the per-row field change for switching one model to a price
+// mode. 'reference' keeps the row's existing supplier/snapshot so picking the
+// mode alone does not wipe data already on that row (matches the cell's setMode).
+function priceModePatch(mode: PriceMode, model: ProviderModel): Partial<ProviderModel> {
+  if (mode === 'prices') {
+    return { prices: { input: '', cacheWrite: '', cacheRead: '', output: '' }, referenceProvider: null, referencePrices: null, referenceAt: null, ratePriceConfigId: null }
+  }
+  if (mode === 'reference') {
+    return { prices: null, referenceProvider: model.referenceProvider ?? '', referencePrices: model.referencePrices ?? null, referenceAt: model.referenceAt ?? null, ratePriceConfigId: null }
+  }
+  return { prices: null, referenceProvider: null, referencePrices: null, referenceAt: null, ratePriceConfigId: null }
+}
+
+// applyPriceModeToAll maps the single-row price-mode switch across every model
+// (the footer 应用到所有 action).
+export function applyPriceModeToAll(models: readonly ProviderModel[], mode: PriceMode): readonly ProviderModel[] {
+  return models.map((model) => ({ ...model, ...priceModePatch(mode, model) }))
+}
 
 // Price cell: a dropdown choosing between 单独设置价格 (four per-1M-token
 // price inputs), 模型价格参考供应商 (a models.dev reference supplier whose

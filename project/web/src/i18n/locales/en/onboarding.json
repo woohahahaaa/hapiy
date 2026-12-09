@@ -56,7 +56,12 @@
     "description": "hapiy can now forward requests. Continue in the console to add providers or adjust the topology.",
     "provider": "Provider",
     "baseUrl": "Base URL",
-    "models": "Models"
+    "models": "Models",
+    "gatewayTitle": "Point your agent at hapiy",
+    "gatewayDescription": "Set your agent software's Base URL and API key to the two values below to route its requests through hapiy.",
+    "gatewayBaseUrl": "Gateway Base URL",
+    "gatewayApiKey": "API key",
+    "gatewayKeyLoading": "Preparing…"
   },
   "errors": {
     "unexpected": "Something went wrong. Try again.",

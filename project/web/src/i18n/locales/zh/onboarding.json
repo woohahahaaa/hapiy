@@ -56,7 +56,12 @@
     "description": "hapiy 已经可以转发请求了，接下来可以在控制台继续加供应商或调整拓扑。",
     "provider": "供应商",
     "baseUrl": "Base URL",
-    "models": "模型"
+    "models": "模型",
+    "gatewayTitle": "让 Agent 接入 hapiy",
+    "gatewayDescription": "把 Agent 软件的 Base URL 和 API Key 改成下面这两个值，就能通过 hapiy 转发请求。",
+    "gatewayBaseUrl": "网关地址",
+    "gatewayApiKey": "API Key",
+    "gatewayKeyLoading": "正在准备…"
   },
   "errors": {
     "unexpected": "出错了，请重试",

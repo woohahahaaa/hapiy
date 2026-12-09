@@ -206,6 +206,9 @@ type LogRelayFailureInput struct {
 	DownstreamURL string
 	UseTimeMs     int
 	Error         error
+	// Source is the ingress source mark (e.g. "__opencode") recorded on the
+	// usage row; empty leaves the column blank.
+	Source string
 	// Origin is model.LogErrorOriginLocal / Upstream. Empty defaults to
 	// local: the callers that don't classify are token rejections and
 	// request-parsing failures, which never reached an upstream.
@@ -217,6 +220,32 @@ type LogRelayFailureInput struct {
 // never as an injected request header — so the gateway never modifies the
 // request the client sent.
 const sourceMarkContextKey = "hapiy_source_mark"
+
+// proxyIngressContextKey flags that the request arrived through the `/proxy`
+// ingress (bare or marked). RequestURL uses it to rebuild the client URL with
+// the /proxy prefix even when no source mark is present.
+const proxyIngressContextKey = "hapiy_proxy_ingress"
+
+// SetProxyIngress records that this request arrived through /proxy.
+func SetProxyIngress(c *gin.Context) {
+	if c == nil {
+		return
+	}
+	c.Set(proxyIngressContextKey, true)
+}
+
+// ProxyIngress reports whether the request arrived through /proxy.
+func ProxyIngress(c *gin.Context) bool {
+	if c == nil {
+		return false
+	}
+	if v, ok := c.Get(proxyIngressContextKey); ok {
+		if b, ok := v.(bool); ok {
+			return b
+		}
+	}
+	return false
+}
 
 // SetSourceMark records the source mark ("__<name>") for this request. The
 // proxy prefix middleware calls it once per relayed request.
@@ -262,7 +291,13 @@ func RequestURL(c *gin.Context, sourceMark, path string) string {
 		host = c.Request.Host
 	}
 	prefix := ""
-	if sourceMark != "" {
+	if ProxyIngress(c) {
+		// The client reached hapiy through /proxy (bare or __<source>-marked).
+		prefix = "/proxy"
+		if sourceMark != "" {
+			prefix += "/" + sourceMark
+		}
+	} else if sourceMark != "" {
 		prefix = "/proxy/" + sourceMark
 	}
 	if host == "" {
@@ -289,6 +324,7 @@ func LogRelayFailure(in LogRelayFailureInput) {
 		TokenName:     in.TokenName,
 		ProviderName:  in.ProviderName,
 		ModelName:     in.ModelName,
+		Source:        in.Source,
 		Status:        "failed",
 		ErrorOrigin:   origin,
 		IP:            in.IP,

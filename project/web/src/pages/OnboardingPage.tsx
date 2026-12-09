@@ -572,6 +572,48 @@ function DoneStep({
   readonly onEnter: () => void
 }) {
   const { t } = useTranslation('onboarding')
+  // 网关地址：裸 /proxy（不带来源标记，也不带 /v1），Agent 软件用它接入。
+  const gatewayBaseUrl = `${window.location.origin}/proxy`
+  const [gatewayKey, setGatewayKey] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  // 完成页给一个可直接使用的接入 key：优先取已有令牌，一个都没有就建一个
+  // 名为 hapiy 的。拿不到也不阻塞完成页，用户可稍后在令牌页查看。
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const list = await dashboardApi.listTokens({ limit: 1000, offset: 0 })
+        const token =
+          list.tokens[0] ??
+          (await dashboardApi.createToken({
+            name: 'hapiy',
+            quota: null,
+            status: true,
+          }))
+        if (!cancelled) setGatewayKey(token.key)
+      } catch {
+        // ignore — the finish page must not depend on the token API.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const copyKey = () => {
+    if (gatewayKey === '') return
+    void navigator.clipboard
+      .writeText(gatewayKey)
+      .then(() => {
+        setCopied(true)
+        window.setTimeout(() => setCopied(false), 1200)
+      })
+      .catch(() => {
+        // clipboard unavailable (insecure context) — silently noop
+      })
+  }
+
   return (
     <div className="flex flex-col items-center gap-5 py-4 text-center">
       <span className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
@@ -608,6 +650,43 @@ function DoneStep({
               </span>
             ))}
           </div>
+        </div>
+      </div>
+      <div className="w-full rounded-xl border border-border text-left text-xs">
+        <div className="border-b border-border/60 px-3 py-2.5">
+          <div className="font-medium">{t('done.gatewayTitle')}</div>
+          <p className="mt-1 leading-5 text-muted-foreground">
+            {t('done.gatewayDescription')}
+          </p>
+        </div>
+        <div className="flex items-center justify-between gap-3 border-b border-border/60 px-3 py-2.5">
+          <span className="shrink-0 text-muted-foreground">
+            {t('done.gatewayBaseUrl')}
+          </span>
+          <span className="min-w-0 truncate font-mono text-[11px]">
+            {gatewayBaseUrl}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+          <span className="shrink-0 text-muted-foreground">
+            {t('done.gatewayApiKey')}
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <code className="min-w-0 truncate font-mono text-[11px]">
+              {gatewayKey || t('done.gatewayKeyLoading')}
+            </code>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="shrink-0"
+              onClick={copyKey}
+              disabled={gatewayKey === ''}
+              title={copied ? t('common:action.copied') : t('common:action.copy')}
+              aria-label={copied ? t('common:action.copied') : t('common:action.copy')}
+            >
+              <AppIcon name={copied ? 'check' : 'content_copy'} />
+            </Button>
+          </span>
         </div>
       </div>
       <div className="flex w-full justify-end pt-1">

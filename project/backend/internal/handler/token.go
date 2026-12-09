@@ -1,18 +1,33 @@
 package handler
 
 import (
+	"crypto/rand"
 	"encoding/json"
-	"math/rand"
+	"math/big"
 	"net/http"
-	"time"
 
 	"github.com/hapiy/hapiy/internal/model"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-func init() {
-	rand.Seed(time.Now().UnixNano())
+// EnsureDefaultToken creates the built-in "hapiy" token when the system has
+// no tokens at all, so a fresh install always has a usable key to paste into
+// an agent. Existing tokens are never touched, and the key is random per
+// install (never a shared constant).
+func EnsureDefaultToken(db *gorm.DB) error {
+	var count int64
+	if err := db.Model(&model.Token{}).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	return db.Create(&model.Token{
+		Name:   "hapiy",
+		Key:    generateTokenKey(),
+		Status: true,
+	}).Error
 }
 
 func ListTokens(db *gorm.DB) gin.HandlerFunc {
@@ -175,10 +190,17 @@ func RotateTokenKey(db *gorm.DB) gin.HandlerFunc {
 }
 
 func generateTokenKey() string {
-	const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	result := make([]byte, 32)
+	limit := big.NewInt(int64(len(alphabet)))
 	for i := range result {
-		result[i] = chars[rand.Intn(len(chars))]
+		n, err := rand.Int(rand.Reader, limit)
+		if err != nil {
+			// crypto/rand does not fail on supported platforms; a silent
+			// fallback here would produce a weak key, so fail loudly.
+			panic("hapiy: token key generation failed: " + err.Error())
+		}
+		result[i] = alphabet[n.Int64()]
 	}
 	return "hk-" + string(result)
 }
