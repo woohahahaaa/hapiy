@@ -799,7 +799,12 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
 }) {
   const { t } = useTranslation('provider')
   const display = values.join(' ')
-  const [text, setText] = useState(display)
+  // draft is the in-progress edit; null means "show the committed value". Deriving
+  // the field text from display this way keeps it in step with external writes
+  // (「应用到所有」rewriting this row, a row re-seeded from the provider) without an
+  // effect, while typing only changes draft and never fights the user.
+  const [draft, setDraft] = useState<string | null>(null)
+  const text = draft ?? display
   const [open, setOpen] = useState(false)
   // query === null means "nothing typed yet": show every candidate.
   const [query, setQuery] = useState<string | null>(null)
@@ -812,12 +817,6 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
   const anchorRef = useRef<HTMLInputElement | null>(null)
   const needle = (query ?? '').trim().toLowerCase()
   const options = needle === '' ? candidates : candidates.filter((path) => path.toLowerCase().includes(needle))
-  // Keep the input in step with the committed value: external writes (「应用到所有」
-  // rewriting this row, or a row re-seeded from the provider) must show up here.
-  // Typing changes only the local text, not display, so this never fights the user.
-  useEffect(() => {
-    setText(display)
-  }, [display])
   // close dismisses the dropdown without touching the typed text: blur
   // commits, so the close path must not restore the previous value first
   // (that would leave blur with nothing to commit).
@@ -828,12 +827,12 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
   // reset discards the edit (Escape) and restores the committed value.
   const reset = () => {
     close()
-    setText(display)
+    setDraft(null)
   }
   const commit = (raw: string) => {
     const paths = parseEndpointPaths(raw)
     onChange(paths)
-    setText(paths.join(' '))
+    setDraft(null)
     setQuery(null)
     setOpen(false)
   }
@@ -857,7 +856,7 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
             event.preventDefault()
           }}
           onChange={(event) => {
-            setText(event.target.value)
+            setDraft(event.target.value)
             setQuery(event.target.value)
             setOpen(true)
           }}
@@ -890,7 +889,7 @@ function ModelEndpointEditor({ values, candidates, onChange, onApplyAll }: {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t('form.endpointHint')}</p>
-        <Button type="button" variant="outline" size="sm" className="w-full" onMouseDown={(event) => event.preventDefault()} onClick={() => { onApplyAll(parseEndpointPaths(text)); close() }}>
+        <Button type="button" variant="outline" size="sm" className="w-full" onMouseDown={(event) => event.preventDefault()} onClick={() => { onApplyAll(parseEndpointPaths(text)); setDraft(null); close() }}>
           {t('form.applyAll')}
         </Button>
       </PopoverContent>
