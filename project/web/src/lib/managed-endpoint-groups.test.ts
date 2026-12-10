@@ -128,4 +128,44 @@ describe('deriveManagedEndpointGroups', () => {
     expect(groups.find((g) => g.ruleTag === '*completion*')?.modelNames).toEqual(['chat'])
     expect(groups.find((g) => g.ruleTag === '*responses*')?.modelNames).toEqual(['resp'])
   })
+
+  it('follows the declared endpoint when the stored one is gone, keeping it for lookup', () => {
+    // 供应商把端点从 /chat/completions 改成 /v1/chat/completions：分组必须还在，
+    // 生效端点跟随声明，旧值仅留给后缀 / 来源回填。
+    const groups = deriveManagedEndpointGroups({
+      options: [option({ id: 'a', name: 'A', endpoints: ['/v1/chat/completions'], models: ['chat'] })],
+      checked: new Set(['a']),
+      storedGroups: [{ endpoint: '/chat/completions', suffix: '_c', model_sources: { chat: 'X' } }],
+      rules,
+    })
+    expect(groups).toHaveLength(1)
+    expect(groups[0].endpoint).toBe('/v1/chat/completions')
+    expect(groups[0].declaredEndpoints).toEqual(['/v1/chat/completions'])
+    expect(groups[0].storedEndpoints).toEqual(['/chat/completions'])
+    expect(groups[0].providerIds).toEqual(['a'])
+  })
+
+  it('keeps the stored endpoint when a member still declares it', () => {
+    const groups = deriveManagedEndpointGroups({
+      options: [
+        option({ id: 'a', name: 'A', endpoints: ['/chat/completions', '/v1/chat/completions'], models: ['chat'] }),
+      ],
+      checked: new Set(['a']),
+      storedGroups: [{ endpoint: '/v1/chat/completions', suffix: '_c', model_sources: {} }],
+      rules,
+    })
+    expect(groups[0].endpoint).toBe('/v1/chat/completions')
+    expect(groups[0].providerIds).toEqual(['a'])
+  })
+
+  it('reports the checked provider ids on the 未配置 endpoint group', () => {
+    const groups = deriveManagedEndpointGroups({
+      options: [option({ id: 'a', name: 'A', endpoints: [], models: ['chat'] })],
+      checked: new Set(['a']),
+      storedGroups: [],
+      rules,
+    })
+    expect(groups[0].providerIds).toEqual(['a'])
+    expect(groups[0].declaredEndpoints).toEqual([])
+  })
 })

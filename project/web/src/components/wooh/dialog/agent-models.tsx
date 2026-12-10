@@ -1236,6 +1236,38 @@ for (const p of summary?.providers ?? []) {
                             </div>
                           )}
                         </>
+                      ) : mv.groups.length === 0 ? (
+                        // 分组全不可用时也必须画一行：托管供应商绝不静默消失（用户正是
+                        // 因为整行不渲染才找不到设置入口）。点行打开设置，重新勾选供应商即可恢复。
+                        <ProviderRow
+                          key={mv.id}
+                          name={<span className="truncate font-medium">{mv.name}</span>}
+                          info={{ text: t('row.noAvailableGroups'), green: false }}
+                          badge={mv.pending_sync ? (
+                            <span className="shrink-0 font-mono font-medium text-warning">{t('row.pendingBadge')}</span>
+                          ) : null}
+                          selected={false}
+                          onClick={() => {
+                            setManagedEditing(mv)
+                            setManagedDialogOpen(true)
+                            setSyncOk(false)
+                          }}
+                          actions={
+                            <>
+                              <IconHoverButton
+                                title={t('toolbar.settings')}
+                                icon="settings"
+                                tone="default"
+                                disabled={false}
+                                onClick={() => {
+                                  setManagedEditing(mv)
+                                  setManagedDialogOpen(true)
+                                  setSyncOk(false)
+                                }}
+                              />
+                            </>
+                          }
+                        />
                       ) : (
                         // Single group: rendered as a direct row.
                         mv.groups.map((g) => (

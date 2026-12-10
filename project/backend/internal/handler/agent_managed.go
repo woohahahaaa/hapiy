@@ -168,7 +168,7 @@ func ListManagedProviders(db *gorm.DB, key []byte) gin.HandlerFunc {
 		out := make([]managedProviderView, 0, len(managed))
 		credSpec := managedCredentialSpec(rule.Name)
 		for _, m := range managed {
-			view := deriveManagedProvider(db, rule, row, liveProviders, content, m, managedBasePrefix(c, db, m)+managedSourceMarkSuffix(m))
+			view := deriveManagedProvider(db, rule, row, liveProviders, content, m, managedBasePrefix(c, db, m)+managedSourceMarkSuffix(m)+managedHostSuffix(m))
 			// 配置块可能已经与文件一致（没有差异），但凭据库里还没有这些引用名
 			// （或存的值不是当前令牌）：也算待同步，否则同步入口不出现、
 			// 凭据永远写不进去。
@@ -408,32 +408,35 @@ func rebuildManagedBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfigFil
 	for _, p := range liveProviders {
 		byID[p.ID] = p
 	}
-	membersOf := func(g model.ManagedAgentGroup) []model.Provider {
-		if members := membersByRule(live, g.Endpoint, protocols); len(members) > 0 {
-			return members
-		}
-		var out []model.Provider
-		for _, pid := range g.ProviderIDs {
-			if p, ok := byID[pid]; ok {
-				out = append(out, p)
-			}
-		}
-		return out
+	// 单分组的存量行：分组可能没记自己的 provider_ids，成员就无法按 endpoint
+	// 判定（供应商端点一改就配不上），退回该行的全部在线供应商。多分组时留空，
+	// 避免把同一批供应商灌进每个分组。
+	var legacyFallback []model.Provider
+	if len(groupsByKey) == 1 {
+		legacyFallback = providersByIDs(ids, byID)
 	}
+	membersOf := func(g model.ManagedAgentGroup) []model.Provider {
+		return groupMembers(g, live, byID, protocols, legacyFallback)
+	}
+	// 分组实际用哪个 endpoint 生成：存的那个还在成员声明里就沿用，否则跟随
+	// 成员声明的第一个。同步成功后把它写回 DB，界面与文件收敛到同一个值。
+	effectiveGroup := make(map[string]model.ManagedAgentGroup, len(groupsByKey))
 
 	editor, err := newConfigEditor(content, row.Path)
 	if err != nil {
 		return "", 0, fmt.Errorf("解析配置失败: %w", err)
 	}
-	basePrefix := managedBasePrefix(c, db, *m) + managedSourceMarkSuffix(*m)
+	basePrefix := managedBasePrefix(c, db, *m) + managedSourceMarkSuffix(*m) + managedHostSuffix(*m)
 	// currentNames 只收「本轮真的会写出块」的分组：分组失去全部成员后
 	// 不再算当前。否则文件里留着它的块，而界面又不认它（hidden 分组不进
 	// 托管块名），它就会掉进普通供应商列表且永远清不掉。
 	currentNames := make(map[string]bool, len(groupsByKey))
-	for _, stored := range groupsByKey {
-		if len(membersOf(stored)) == 0 {
+	for key, stored := range groupsByKey {
+		members := membersOf(stored)
+		if len(members) == 0 {
 			continue
 		}
+		effectiveGroup[key] = withEffectiveEndpoint(stored, members)
 		currentNames[providerBlockName(m.Name, stored.Suffix)] = true
 	}
 	// 清理：不在 currentNames 里的托管块整块删除。识别两类来源 ——
@@ -460,6 +463,24 @@ func rebuildManagedBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfigFil
 	for _, name := range fileManagedBlockNames(editor, jpaths, m.Name, claimsElsewhere) {
 		addStale(name)
 	}
+	// host 标记：带本行标记的块不管叫什么名字都是我们的（改名 / 手工改块名
+	// 也能认回来）；带标记但标记已不属于任何托管行的块是删行留下的孤儿，
+	// 一并清掉，否则会当成普通供应商留在配置文件里。
+	selfMark := model.ManagedHostMarkID(m.ID)
+	knownMarks := knownHostMarkIDs(db)
+	for name, marks := range fileHostMarkedBlocks(editor, jpaths) {
+		ours := selfMark != "" && slices.Contains(marks, selfMark)
+		orphan := true
+		for _, mk := range marks {
+			if knownMarks[mk] {
+				orphan = false
+				break
+			}
+		}
+		if ours || orphan {
+			addStale(name)
+		}
+	}
 	for _, old := range stale {
 		// 清理是best-effort：路径不存在时 delete 是 no-op。
 		if _, derr := editor.Delete(jpaths.Provider + "." + escapeSjsonKey(old)); derr != nil {
@@ -470,12 +491,13 @@ func rebuildManagedBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfigFil
 	// 同步会真正写文件，模型基础字段要尽量完整：只有这里阻塞等 models.dev
 	// （离线时由失败冷却直接返回错误，不会每个分组各等一轮超时）。
 	mdModels, _ := modelsDev.load()
-	for _, stored := range groupsByKey {
+	for key, stored := range groupsByKey {
 		members := membersOf(stored)
 		if len(members) == 0 {
 			continue
 		}
-		gen := buildGeneratedBlock(rule, jpaths, stored, members, m.APIKey, basePrefix, providerBlockName(m.Name, stored.Suffix), mdModels)
+		eff := effectiveGroup[key]
+		gen := buildGeneratedBlock(rule, jpaths, eff, members, m.APIKey, basePrefix, providerBlockName(m.Name, stored.Suffix), mdModels)
 		fullName := providerBlockName(m.Name, stored.Suffix)
 		providerIDPath := jpaths.Provider + "." + fullName
 		// 托管块由系统全权生成（不允许编辑）：先整块删除再重写，
@@ -580,7 +602,45 @@ func rebuildManagedBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfigFil
 			return "", 0, err
 		}
 	}
+	persistEffectiveGroupEndpoints(db, m, groupsByKey, effectiveGroup)
 	return formatted, synced, nil
+}
+
+// persistEffectiveGroupEndpoints writes the groups back to the row when a
+// group's generated endpoint drifted from the stored one (its provider's
+// endpoint list changed). The file was just written with the new path, so the
+// row must agree or the list keeps reporting 待同步 forever.
+func persistEffectiveGroupEndpoints(db *gorm.DB, m *model.ManagedAgentProvider, groupsByKey map[string]model.ManagedAgentGroup, effective map[string]model.ManagedAgentGroup) {
+	keys := make([]string, 0, len(groupsByKey))
+	for key := range groupsByKey {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	persisted := make([]model.ManagedAgentGroup, 0, len(keys))
+	changed := false
+	for _, key := range keys {
+		stored := groupsByKey[key]
+		eff, ok := effective[key]
+		if !ok {
+			continue
+		}
+		if eff.Endpoint != stored.Endpoint {
+			changed = true
+		}
+		persisted = append(persisted, eff)
+	}
+	if !changed {
+		return
+	}
+	raw, err := json.Marshal(persisted)
+	if err != nil {
+		return
+	}
+	if err := db.Model(m).Update("groups", string(raw)).Error; err != nil {
+		log.Printf("managed: 写回分组端点失败: %v", err)
+		return
+	}
+	m.Groups = string(raw)
 }
 
 // otherManagedClaims collects the block names another managed row on the same
@@ -690,6 +750,14 @@ func removeManagedBlocks(db *gorm.DB, row *model.AgentConfigFile, m *model.Manag
 	for _, name := range fileManagedBlockNames(editor, jpaths, m.Name, claimsElsewhere) {
 		add(name)
 	}
+	// 带本行 host 标记的块：块名被改过也认得出来。
+	if selfMark := model.ManagedHostMarkID(m.ID); selfMark != "" {
+		for name, marks := range fileHostMarkedBlocks(editor, jpaths) {
+			if slices.Contains(marks, selfMark) {
+				add(name)
+			}
+		}
+	}
 	if len(names) == 0 {
 		return nil
 	}
@@ -773,16 +841,18 @@ func validateManagedProviderRequest(db *gorm.DB, row model.AgentConfigFile, key 
 	for _, p := range liveProviders {
 		byID[p.ID] = p
 	}
+	var protocols []model.AgentProtocol
+	if rule, rerr := loadRule(db, row.AgentType); rerr == nil {
+		protocols, _ = rule.GetProtocols()
+	}
+	// 单分组的存量行：分组没记自己的 provider_ids 时，成员退回该行的在线供应商，
+	// 否则供应商端点一改，保存就会被判成「没有可用的 Endpoint」。
+	var legacyFallback []model.Provider
+	if len(req.Groups) == 1 {
+		legacyFallback = providersByIDs(req.ProviderIDs, byID)
+	}
 	groupActive := func(g model.ManagedAgentGroup) bool {
-		if len(live[g.Endpoint]) > 0 {
-			return true
-		}
-		for _, pid := range g.ProviderIDs {
-			if _, ok := byID[pid]; ok {
-				return true
-			}
-		}
-		return false
+		return len(groupMembers(g, live, byID, protocols, legacyFallback)) > 0
 	}
 	activeGroups := make([]model.ManagedAgentGroup, 0, len(req.Groups))
 	for _, g := range req.Groups {
@@ -921,17 +991,11 @@ func deriveManagedProvider(db *gorm.DB, rule model.AgentTypeRule, row model.Agen
 		byID[p.ID] = p
 	}
 	protocols, _ := rule.GetProtocols()
+	// 单分组的存量行（含用户遇到的 workbuddy 那种）没记 per-group provider_ids
+	// 时，成员退回该行全部在线供应商；数量在下面合并出 stored 后才知道。
+	var legacyFallback []model.Provider
 	membersOf := func(g model.ManagedAgentGroup) []model.Provider {
-		if members := membersByRule(live, g.Endpoint, protocols); len(members) > 0 {
-			return members
-		}
-		var out []model.Provider
-		for _, pid := range g.ProviderIDs {
-			if p, ok := byID[pid]; ok {
-				out = append(out, p)
-			}
-		}
-		return out
+		return groupMembers(g, live, byID, protocols, legacyFallback)
 	}
 	jpaths, _ := rule.GetJsonPaths()
 	jsonView, _ := configJSONView(content, row.Path)
@@ -942,6 +1006,9 @@ func deriveManagedProvider(db *gorm.DB, rule model.AgentTypeRule, row model.Agen
 	// 否则折叠上线前存下的 /chat/completions 与 /v1/chat/completions 会在
 	// 同一规则下显示成两行、两个块名。没命中规则的 endpoint 保持独立成组。
 	stored := mergeGroupsByRuleKey(storedGroups, protocols)
+	if len(stored) == 1 {
+		legacyFallback = providersByIDs(view.ProviderIDs, byID)
+	}
 
 	// Hidden = persisted groups that resolve no live members (deleted or
 	// paused providers for ordinary endpoint groups; dangling ids for the
@@ -957,28 +1024,32 @@ func deriveManagedProvider(db *gorm.DB, rule model.AgentTypeRule, row model.Agen
 		if len(members) == 0 {
 			continue
 		}
+		// 生成用「实际端点」：存的那个还在成员声明里就沿用，否则跟随成员声明
+		// 的第一个。供应商端点改了，界面与文件一起收敛到新值，而不是把分组
+		// 判定成消失（这是「托管供应商不见了」的根因）。
+		eff := withEffectiveEndpoint(group, members)
 		mv := managedGroupView{
-			Endpoint:     group.Endpoint,
+			Endpoint:     eff.Endpoint,
 			Suffix:       group.Suffix,
 			ProviderIDs:  group.ProviderIDs,
 			ModelSources: group.ModelSources,
 		}
 		// 分组归属的规则：弹窗和列表都按它显示（老记录存的是折叠前的
 		// endpoint，命中信息由这里补齐，不必等用户重存）。
-		if ruleIndex := matchProtocolIndexByEndpoint(group.Endpoint, protocols); ruleIndex >= 0 {
+		if ruleIndex := matchProtocolIndexByEndpoint(eff.Endpoint, protocols); ruleIndex >= 0 {
 			mv.RuleName = protocols[ruleIndex].Name
-			mv.RuleTag = matchedEndpointTag(group.Endpoint, protocols[ruleIndex])
-			mv.Hits = endpointsSharingRule(live, group.Endpoint, protocols)
+			mv.RuleTag = matchedEndpointTag(eff.Endpoint, protocols[ruleIndex])
+			mv.Hits = endpointsSharingRule(live, eff.Endpoint, protocols)
 		}
 		if len(mv.Hits) == 0 {
-			mv.Hits = []string{group.Endpoint}
+			mv.Hits = []string{eff.Endpoint}
 		}
 		for _, p := range members {
 			mv.ProviderNames = append(mv.ProviderNames, p.Name)
 		}
-		mv.ModelNames = uniqueSorted(membersModelNamesForEndpoint(members, group.Endpoint, protocols))
+		mv.ModelNames = uniqueSorted(membersModelNamesForEndpoint(members, eff.Endpoint, protocols))
 		mv.ModelCount = len(mv.ModelNames)
-		gen := buildGeneratedBlock(rule, jpaths, group, members, m.APIKey, basePrefix, providerBlockName(m.Name, group.Suffix), modelsDev.peek())
+		gen := buildGeneratedBlock(rule, jpaths, eff, members, m.APIKey, basePrefix, providerBlockName(m.Name, group.Suffix), modelsDev.peek())
 		mv.Generated = gen
 		fullName := providerBlockName(m.Name, group.Suffix)
 		actual := normalizeFileProvider(provResult.Get(fullName), jpaths)
@@ -1525,6 +1596,54 @@ func managedSourceMarkSuffix(m model.ManagedAgentProvider) string {
 	return "/__" + name
 }
 
+// managedHostSuffix returns the "/_host_<shortid>_" segment appended after the
+// 来源 mark: the record's stable identity written into the generated URL, so a
+// block/entry in the config file can be attributed to its managed row by
+// content instead of by name (see model.ManagedHostMark).
+func managedHostSuffix(m model.ManagedAgentProvider) string {
+	return model.ManagedHostMark(m.ID)
+}
+
+// knownHostMarkIDs lists the host marks of every managed record that still
+// exists. A block/entry carrying any other mark is a leftover from a deleted
+// record and safe to clean up.
+func knownHostMarkIDs(db *gorm.DB) map[string]bool {
+	marks := map[string]bool{}
+	var ids []string
+	if err := db.Model(&model.ManagedAgentProvider{}).Pluck("id", &ids).Error; err != nil {
+		log.Printf("managed: 读取托管行 id 失败: %v", err)
+		return marks
+	}
+	for _, id := range ids {
+		if mark := model.ManagedHostMarkID(id); mark != "" {
+			marks[mark] = true
+		}
+	}
+	return marks
+}
+
+// fileHostMarkedBlocks maps each provider block name to the host mark ids its
+// content carries (only blocks that carry at least one mark are listed). The
+// whole block is serialized and scanned for marks, so the rule's URL field
+// name never has to be known.
+func fileHostMarkedBlocks(editor configEditor, jpaths model.AgentJsonPaths) map[string][]string {
+	if strings.TrimSpace(jpaths.Provider) == "" {
+		return nil
+	}
+	provResult := gjson.Parse(string(editor.JSON())).Get(jpaths.Provider)
+	if !provResult.IsObject() {
+		return nil
+	}
+	out := map[string][]string{}
+	provResult.ForEach(func(key, value gjson.Result) bool {
+		if marks := model.ManagedHostMarkIDsIn(value.Value()); len(marks) > 0 {
+			out[key.String()] = marks
+		}
+		return true
+	})
+	return out
+}
+
 // liveProvision splits the system providers referenced by the managed
 // row into live (still in DB) and deleted (stale), then groups live
 // providers by their effective endpoint strings (provider-level list when
@@ -1556,6 +1675,82 @@ func liveProvision(ids []string, liveProviders []model.Provider) (map[string][]m
 		}
 	}
 	return live, stale
+}
+
+// providersByIDs resolves stored provider ids to their live rows, keeping the
+// stored order. Ids missing from byID (deleted providers) are skipped.
+func providersByIDs(ids []string, byID map[string]model.Provider) []model.Provider {
+	var out []model.Provider
+	for _, id := range ids {
+		if p, ok := byID[id]; ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// providerEndpointsUnion returns the members' declared endpoints in a stable
+// order (member order, then each member's own endpoint order), de-duplicated.
+func providerEndpointsUnion(members []model.Provider) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range members {
+		for _, ep := range effectiveProviderEndpoints(p) {
+			ep = strings.TrimSpace(ep)
+			if ep == "" || seen[ep] {
+				continue
+			}
+			seen[ep] = true
+			out = append(out, ep)
+		}
+	}
+	return out
+}
+
+// effectiveGroupEndpoint picks the endpoint generation should use for a
+// stored group: the stored one while a member still declares it (an unchanged
+// config keeps its exact path), else the first endpoint the members declare.
+// A provider whose endpoint list changed must not leave the group pointing at
+// a path the relay now rejects with path_unsupported.
+func effectiveGroupEndpoint(stored string, members []model.Provider) string {
+	declared := providerEndpointsUnion(members)
+	if len(declared) == 0 {
+		return stored
+	}
+	for _, ep := range declared {
+		if ep == stored {
+			return stored
+		}
+	}
+	return declared[0]
+}
+
+// groupMembers resolves the live providers backing one stored group, in three
+// steps so a group is never judged "gone" merely because an endpoint string
+// changed:
+//  1. the ids recorded on the group itself — stable across endpoint edits;
+//  2. providers among the row's live ones whose endpoints share the group's
+//     rule / endpoint (rule-merged groups and rows saved before per-group ids);
+//  3. legacyFallback — the row's live providers — only when the caller knows
+//     the row has a single group, whose members cannot be ambiguous.
+func groupMembers(g model.ManagedAgentGroup, live map[string][]model.Provider, byID map[string]model.Provider, protocols []model.AgentProtocol, legacyFallback []model.Provider) []model.Provider {
+	if len(g.ProviderIDs) > 0 {
+		if ps := providersByIDs(g.ProviderIDs, byID); len(ps) > 0 {
+			return ps
+		}
+	}
+	if m := membersByRule(live, g.Endpoint, protocols); len(m) > 0 {
+		return m
+	}
+	return legacyFallback
+}
+
+// withEffectiveEndpoint returns g with the endpoint generation should use:
+// the stored one when a member still declares it, else the members' first
+// declared endpoint (see effectiveGroupEndpoint).
+func withEffectiveEndpoint(g model.ManagedAgentGroup, members []model.Provider) model.ManagedAgentGroup {
+	g.Endpoint = effectiveGroupEndpoint(g.Endpoint, members)
+	return g
 }
 
 func membersModelNames(members []model.Provider) []string {

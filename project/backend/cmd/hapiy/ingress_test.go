@@ -28,6 +28,15 @@ func TestSplitProxyRest(t *testing.T) {
 		{"/v1/chat/completions", "", "/v1/chat/completions"},
 		{"/__a/b/c", "__a", "/b/c"},
 		{"", "", "/"},
+		// 托管标记段（生成 URL 里位于 __来源 之后）：转发前必须剥掉。
+		{"/__macOpenchamber/_host_98c751ad_/chat/completions", "__macOpenchamber", "/chat/completions"},
+		{"/__macOpenchamber/_host_98c751ad_", "__macOpenchamber", "/"},
+		{"/_host_98c751ad_/v1/chat/completions", "", "/v1/chat/completions"},
+		{"/_host_98c751ad_", "", "/"},
+		// 只是长得像标记的段：原样保留，别把用户路径吃掉。
+		{"/_host_/chat", "", "/_host_/chat"},
+		{"/_host_UPPER_/chat", "", "/_host_UPPER_/chat"},
+		{"/_host_98c751ad/x", "", "/_host_98c751ad/x"},
 	}
 	for _, tc := range cases {
 		mark, path := splitProxyRest(tc.in)
@@ -50,6 +59,7 @@ func TestProxyIngressRoutes(t *testing.T) {
 		{"/proxy/chat/completions", "/chat/completions", ""},
 		{"/proxy/__opencode/chat/completions", "/chat/completions", "__opencode"},
 		{"/proxy/v1/chat/completions", "/v1/chat/completions", ""},
+		{"/proxy/__macOpenchamber/_host_98c751ad_/chat/completions", "/chat/completions", "__macOpenchamber"},
 	}
 	for _, tc := range cases {
 		r := gin.New()

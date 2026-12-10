@@ -723,9 +723,11 @@ func proxyIngressMiddleware() gin.HandlerFunc {
 }
 
 // splitProxyRest splits a request path captured after the /proxy prefix into
-// an optional source mark ("__<name>") and the remaining agent path. Both the
-// bare form ("/chat/completions") and the marked form
-// ("/__opencode/chat/completions") are accepted; the returned path always
+// an optional source mark ("__<name>"), an optional managed-host mark
+// ("_host_<shortid>_") and the remaining agent path. All three forms are
+// accepted: the bare path ("/chat/completions"), the 来源-marked path
+// ("/__opencode/chat/completions") and the 托管 path that carries both
+// ("/__opencode/_host_1a2b3c4d_/chat/completions"). The returned path always
 // starts with "/".
 func splitProxyRest(rest string) (mark, path string) {
 	if strings.HasPrefix(rest, "/__") {
@@ -739,6 +741,18 @@ func splitProxyRest(rest string) (mark, path string) {
 			if src := after; src != "" {
 				mark = "__" + src
 			}
+			rest = ""
+		}
+	}
+	// 托管标记段：只是让配置文件里的块/条目自带归属，转发时要剥掉，否则
+	// agent 的路径就平白多出一段（上游只会 404）。
+	if strings.HasPrefix(rest, "/"+model.ManagedHostMarkPrefix) {
+		seg := rest[1:]
+		if i := strings.Index(seg, "/"); i >= 0 {
+			if model.ParseManagedHostMarkSegment(seg[:i]) != "" {
+				rest = seg[i:]
+			}
+		} else if model.ParseManagedHostMarkSegment(seg) != "" {
 			rest = ""
 		}
 	}

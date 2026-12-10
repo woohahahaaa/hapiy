@@ -1514,6 +1514,111 @@ func (m *ManagedAgentProvider) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
+// ── 托管标记（managed host mark）────────────────────────────────────
+// 生成的 URL 在 来源标记 之后带一段 `/_host_<shortid>_`，shortid 由托管行的
+// 记录 id 派生，同一行的所有分组共用（id 按条记）。配置文件里的托管块 /
+// 条目因此自带归属：不管块被改成什么名字、行后来又叫什么，只要 URL 里还带
+// 着这段标记就认得回来；标记对应不到任何托管行时，它就是删行留下的孤儿。
+const (
+	ManagedHostMarkPrefix = "_host_"
+	ManagedHostMarkSuffix = "_"
+)
+
+// ManagedHostMarkID derives a record's short mark from its id: the first 8
+// characters with dashes dropped. "" when the id is too short to shorten.
+func ManagedHostMarkID(id string) string {
+	clean := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", ""))
+	if len(clean) < 8 {
+		return ""
+	}
+	return clean[:8]
+}
+
+// ManagedHostMark returns the URL segment `/_host_<shortid>_` for a record id,
+// "" when no short mark can be derived.
+func ManagedHostMark(id string) string {
+	short := ManagedHostMarkID(id)
+	if short == "" {
+		return ""
+	}
+	return "/" + ManagedHostMarkPrefix + short + ManagedHostMarkSuffix
+}
+
+// ParseManagedHostMarkSegment returns the mark id when seg is exactly
+// `_host_<id>_` (lowercase letters/digits inside), else "".
+func ParseManagedHostMarkSegment(seg string) string {
+	if !strings.HasPrefix(seg, ManagedHostMarkPrefix) || !strings.HasSuffix(seg, ManagedHostMarkSuffix) {
+		return ""
+	}
+	if len(seg) <= len(ManagedHostMarkPrefix)+len(ManagedHostMarkSuffix) {
+		return ""
+	}
+	inner := seg[len(ManagedHostMarkPrefix) : len(seg)-len(ManagedHostMarkSuffix)]
+	if !isHostMarkID(inner) {
+		return ""
+	}
+	return inner
+}
+
+func isHostMarkID(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'z') {
+			return false
+		}
+	}
+	return true
+}
+
+// ManagedHostMarkIDsIn collects every `_host_<id>_` mark appearing in a JSON
+// fragment (or plain text). It attributes a provider block / model entry to
+// the managed record that generated it without knowing the rule's URL field.
+func ManagedHostMarkIDsIn(value any) []string {
+	var text string
+	switch v := value.(type) {
+	case string:
+		text = v
+	case []byte:
+		text = string(v)
+	default:
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		text = string(raw)
+	}
+	var out []string
+	for i := 0; i < len(text); {
+		j := strings.Index(text[i:], ManagedHostMarkPrefix)
+		if j < 0 {
+			break
+		}
+		start := i + j + len(ManagedHostMarkPrefix)
+		end := strings.Index(text[start:], ManagedHostMarkSuffix)
+		if end < 0 {
+			break
+		}
+		inner := text[start : start+end]
+		if isHostMarkID(inner) {
+			dup := false
+			for _, seen := range out {
+				if seen == inner {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				out = append(out, inner)
+			}
+		}
+		i = start + end + len(ManagedHostMarkSuffix)
+	}
+	return out
+}
+
 // GetProviderIDs parses the stored JSON blob back into a slice. An
 // empty blob yields a nil slice.
 func (m *ManagedAgentProvider) GetProviderIDs() ([]string, error) {

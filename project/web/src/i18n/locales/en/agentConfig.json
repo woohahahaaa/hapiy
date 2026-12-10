@@ -198,6 +198,7 @@
     "modelCount_other": "{{count}} models",
     "groupCount_one": "{{count}} group",
     "groupCount_other": "{{count}} groups",
+    "noAvailableGroups": "Its providers no longer exist — pick them again",
     "fieldsPendingSync_one": "{{count}} field pending sync",
     "fieldsPendingSync_other": "{{count}} fields pending sync",
     "pendingBadge": "[pending sync]",

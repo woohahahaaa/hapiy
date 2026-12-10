@@ -38,10 +38,16 @@ interface ManagedProviderDialogProps {
   onSaved: () => void
 }
 
-// groupHits lists the endpoints a group covers (its own endpoint for
-// rule-less groups).
-function groupHits(g: ManagedEndpointGroup): readonly string[] {
-  return g.hits.length > 0 ? g.hits : [g.endpoint]
+// lookupEndpoints lists every endpoint a group's stored suffix / model sources
+// may sit under: what it used to be (stored) plus what it declares now. The
+// endpoint a group generates with can change when a provider's endpoint list
+// changes, and the persisted suffix/sources must follow it, not be dropped.
+function lookupEndpoints(g: ManagedEndpointGroup): readonly string[] {
+  const out: string[] = []
+  for (const ep of [...g.storedEndpoints, ...g.declaredEndpoints, ...g.hits, g.endpoint]) {
+    if (ep && !out.includes(ep)) out.push(ep)
+  }
+  return out
 }
 
 // 命名后缀默认值：endpoint 原样把斜杠换成下划线（/v1/chat/completions → _v1_chat_completions）。
@@ -89,6 +95,10 @@ export function ManagedProviderDialog({
   // endpointByEndpoint lets the 未配置 endpoint group accept a manual
   // endpoint that replaces the sentinel on submit.
   const [manualEndpoint, setManualEndpoint] = useState<Record<string, string>>({})
+  // endpointByEndpoint：分组声明了多个 endpoint 时下拉切换的选择（键 = 分组
+  // 声明端点的第一个）。默认取自动联动的那个（存的那个不在声明里就跟随声明
+  // 的第一个），用户切换优先。
+  const [endpointByEndpoint, setEndpointByEndpoint] = useState<Record<string, string>>({})
   // 二次确认：是否显示「删除该托管 provider」确认框。
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -103,6 +113,7 @@ export function ManagedProviderDialog({
     setSuffixByEndpoint({})
     setSourceByEndpoint({})
     setManualEndpoint({})
+    setEndpointByEndpoint({})
     setApiKey('')
     setBaseUrl('')
     setEndpointRules({})
@@ -207,6 +218,20 @@ export function ManagedProviderDialog({
   // 手填 endpoint 也走延迟值：输入框实时绑定原始值，分组名/合并提示等
   // 派生结果等空闲再算，避免每次按键都带动整窗重渲染。
   const deferredManualEndpoint = useDeferredValue(manualEndpoint)
+
+  // 分组的「身份键」= 声明端点的第一个（与用户是否切换无关，切换后仍是同一
+  // 分组）；生效 endpoint = 用户切换值，否则自动联动的那个。
+  const endpointKeyOf = (g: ManagedEndpointGroup): string => g.declaredEndpoints[0] ?? g.endpoint
+  const endpointOf = (g: ManagedEndpointGroup): string => endpointByEndpoint[endpointKeyOf(g)] ?? g.endpoint
+
+  // 存量后缀：按现存/声明过的 endpoint 依次找，找不到才用默认值。
+  const storedSuffixOf = (g: ManagedEndpointGroup): string | undefined => {
+    for (const ep of lookupEndpoints(g)) {
+      const v = suffixByEndpoint[ep]
+      if (v !== undefined) return v
+    }
+    return undefined
+  }
   // 每个模型行的候选来源一次性算好并缓存（键：快照 + 分组），行渲染只查
   // 表；否则每次输入都会对每个模型行重扫一遍 models.dev 快照。
   const providersByModel = useMemo(() => {
@@ -224,14 +249,14 @@ export function ManagedProviderDialog({
   // 后缀作为占位提示（留空保存即自动合并进该分组）。
   const manualNoneEndpoint = (deferredManualEndpoint['__none__'] ?? '').trim()
   const noneMergeTarget = manualNoneEndpoint
-    ? deferredGroups.find((g) => g.endpoint !== '__none__' && g.endpoint === manualNoneEndpoint)
+    ? deferredGroups.find((g) => g.endpoint !== '__none__' && endpointOf(g) === manualNoneEndpoint)
     : undefined
   // 命中已有分组时，显示在命名后缀输入框下方的合并提示。
   const noneMergeHint = noneMergeTarget
     ? t('managedDialog.noneMergeHint', {
-        endpoint: noneMergeTarget.endpoint,
-        suffixHint: (suffixByEndpoint[noneMergeTarget.endpoint] ?? '').trim()
-          ? t('managedDialog.noneMergeSuffixPart', { suffix: (suffixByEndpoint[noneMergeTarget.endpoint] ?? '').trim() })
+        endpoint: endpointOf(noneMergeTarget),
+        suffixHint: (storedSuffixOf(noneMergeTarget) ?? '').trim()
+          ? t('managedDialog.noneMergeSuffixPart', { suffix: (storedSuffixOf(noneMergeTarget) ?? '').trim() })
           : '',
       })
     : undefined
@@ -239,7 +264,7 @@ export function ManagedProviderDialog({
   // 命中已有分组时，后缀输入框的占位符直接显示命中分组的后缀
   // （留空保存即继承该后缀并合并进该分组）。
   const noneSuffixPlaceholder = noneMergeTarget
-    ? (suffixByEndpoint[noneMergeTarget.endpoint] ?? defaultSuffixOf(noneMergeTarget.endpoint)).trim()
+    ? (storedSuffixOf(noneMergeTarget) ?? defaultSuffixOf(endpointOf(noneMergeTarget))).trim()
     : undefined
 
   // groupHits 折进多个 endpoint 后，模型来源可能仍存在任一命中 endpoint
@@ -249,7 +274,7 @@ export function ManagedProviderDialog({
     g: ManagedEndpointGroup,
     model: string,
   ): string | undefined => {
-    for (const hit of groupHits(g)) {
+    for (const hit of lookupEndpoints(g)) {
       const v = sources[hit]?.[model]
       if (v !== undefined) return v
     }
@@ -285,7 +310,7 @@ export function ManagedProviderDialog({
           changed = true
         }
       }
-      return changed ? { ...prev, [g.endpoint]: next } : prev
+      return changed ? { ...prev, [endpointOf(g)]: next } : prev
     })
   }
 
@@ -293,7 +318,7 @@ export function ManagedProviderDialog({
   // 分组自身 endpoint 优先），作为保存进 DB 的 model_sources。
   const sourcesFor = (g: ManagedEndpointGroup): Record<string, string> => {
     const out: Record<string, string> = {}
-    for (const hit of groupHits(g)) {
+    for (const hit of lookupEndpoints(g)) {
       for (const [m, s] of Object.entries(sourceByEndpoint[hit] ?? {})) {
         if (out[m] === undefined) out[m] = s
       }
@@ -313,13 +338,13 @@ export function ManagedProviderDialog({
         for (const m of g.modelNames) {
           const picked = resolveModelsDevReference(snapshot, m, {
             ownProviderNames: g.providerNames,
-            storedSupplier: prev[g.endpoint]?.[m],
+            storedSupplier: prev[endpointOf(g)]?.[m],
           })
           if (!picked) continue
           cur[m] = picked.supplier
-          if ((prev[g.endpoint] ?? {})[m] !== cur[m]) changed = true
+          if ((prev[endpointOf(g)] ?? {})[m] !== cur[m]) changed = true
         }
-        next[g.endpoint] = cur
+        next[endpointOf(g)] = cur
       }
       return changed ? next : prev
     })
@@ -385,7 +410,7 @@ export function ManagedProviderDialog({
     const manualNoneEp =
       manualNoneRaw !== '' && !manualNoneRaw.startsWith('/') ? '/' + manualNoneRaw : manualNoneRaw
     const noneTarget = manualNoneEp
-      ? groups.find((g) => g.endpoint !== '__none__' && g.endpoint === manualNoneEp)
+      ? groups.find((g) => g.endpoint !== '__none__' && endpointOf(g) === manualNoneEp)
       : undefined
     const noneSuffix = (
       suffixByEndpoint['__none__'] ?? (noneTarget ? '' : defaultSuffixOf(manualNoneEp))
@@ -424,12 +449,16 @@ export function ManagedProviderDialog({
         payload.push(entry)
         continue
       }
+      const ep = endpointOf(g)
       const entry: ManagedAgentGroup = {
-        endpoint: g.endpoint,
-        suffix: (suffixByEndpoint[g.endpoint] ?? defaultSuffixOf(g.endpoint)).trim(),
+        endpoint: ep,
+        suffix: (storedSuffixOf(g) ?? defaultSuffixOf(ep)).trim(),
         model_sources: sourcesFor(g),
+        // 记下本组挂的供应商 id：成员判定从此有据可查，供应商端点再改也不会
+        // 让分组「认不回来」。
+        ...(g.providerIds.length > 0 ? { provider_ids: [...g.providerIds] } : {}),
       }
-      const existing = payload.find((p) => p.endpoint === g.endpoint)
+      const existing = payload.find((p) => p.endpoint === ep)
       if (existing) {
         mergeInto(existing, entry)
         continue
@@ -690,26 +719,35 @@ export function ManagedProviderDialog({
                                             placeholder={t('managedDialog.manualEndpointPlaceholder')}
                                             className="h-7 w-full text-xs font-mono"
                                           />
-                                        ) : g.ruleIndex >= 0 ? (
-                                          <div className="min-w-0">
-                                            <span className="block truncate font-mono" title={g.ruleTag ?? ''}>
-                                              {g.ruleTag}
-                                            </span>
-                                            <span className="mt-1 block text-[10px] text-muted-foreground">
-                                              {t('managedDialog.hitsLabel')}
-                                            </span>
-                                            {g.hits.map((h) => (
-                                              <span
-                                                key={h}
-                                                className="block truncate font-mono text-[11px] text-muted-foreground"
-                                                title={h}
-                                              >
-                                                {h}
-                                              </span>
-                                            ))}
-                                          </div>
                                         ) : (
-                                          <span className="block truncate font-mono" title={g.endpoint}>{g.endpoint}</span>
+                                          <div className="min-w-0 space-y-1">
+                                            {g.declaredEndpoints.length > 0 ? (
+                                              <Select
+                                                value={endpointOf(g)}
+                                                onValueChange={(v) =>
+                                                  setEndpointByEndpoint((prev) => ({ ...prev, [endpointKeyOf(g)]: v }))
+                                                }
+                                              >
+                                                <SelectTrigger className="h-7 w-full font-mono text-xs">
+                                                  <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                  {g.declaredEndpoints.map((ep) => (
+                                                    <SelectItem key={ep} value={ep} className="font-mono text-xs">
+                                                      {ep}
+                                                    </SelectItem>
+                                                  ))}
+                                                </SelectContent>
+                                              </Select>
+                                            ) : (
+                                              <span className="block truncate font-mono" title={endpointOf(g)}>{endpointOf(g)}</span>
+                                            )}
+                                            {g.ruleTag && (
+                                              <span className="block truncate text-[10px] text-muted-foreground" title={g.ruleTag}>
+                                                {g.ruleTag}
+                                              </span>
+                                            )}
+                                          </div>
                                         )}
                                       </td>
                                     )}
@@ -719,10 +757,10 @@ export function ManagedProviderDialog({
                                           value={
                                             isNone
                                               ? (suffixByEndpoint[g.endpoint] ?? (noneMergeTarget ? '' : defaultSuffixOf(manualNoneEndpoint)))
-                                              : (suffixByEndpoint[g.endpoint] ?? defaultSuffixOf(g.endpoint))
+                                              : (storedSuffixOf(g) ?? defaultSuffixOf(endpointOf(g)))
                                           }
                                           onChange={(e) =>
-                                            setSuffixByEndpoint((prev) => ({ ...prev, [g.endpoint]: e.target.value }))
+                                            setSuffixByEndpoint((prev) => ({ ...prev, [isNone ? g.endpoint : endpointOf(g)]: e.target.value }))
                                           }
                                           placeholder={isNone && noneSuffixPlaceholder ? noneSuffixPlaceholder : t('managedDialog.suffixPlaceholder')}
                                           className="h-7 w-full text-xs font-mono"
@@ -743,7 +781,7 @@ export function ManagedProviderDialog({
                                             onValueChange={(v) =>
                                               setSourceByEndpoint((prev) => ({
                                                 ...prev,
-                                                [g.endpoint]: { ...(prev[g.endpoint] ?? {}), [m]: v },
+                                                [endpointOf(g)]: { ...(prev[endpointOf(g)] ?? {}), [m]: v },
                                               }))
                                             }
                                             disabled={snapshot === null}

@@ -93,6 +93,17 @@ func createFlatManaged(t *testing.T, r *gin.Engine, rowID, pid string) {
 	}
 }
 
+// expectedManagedURL builds the URL a managed record generates for one
+// endpoint: base + 托管标记 + endpoint（标记按记录 id 派生）。
+func expectedManagedURL(t *testing.T, db *gorm.DB, base, endpoint string) string {
+	t.Helper()
+	var m model.ManagedAgentProvider
+	if err := db.First(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	return base + model.ManagedHostMark(m.ID) + endpoint
+}
+
 // flatManagedEntries reads the file and returns its entries keyed by id.
 func flatManagedEntries(t *testing.T, path string) map[string]map[string]any {
 	t.Helper()
@@ -199,7 +210,7 @@ func TestFlatManagedSyncBareArray(t *testing.T) {
 		if got, _ := e["vendor"].(string); got != "hapiying-C" {
 			t.Fatalf("entry %s marker wrong: %v", id, e["vendor"])
 		}
-		if got, _ := e["url"].(string); got != "https://gw.example.com/v1/chat/completions" {
+		if got, _ := e["url"].(string); got != expectedManagedURL(t, db, "https://gw.example.com", "/v1/chat/completions") {
 			t.Fatalf("entry %s url wrong: %v", id, e["url"])
 		}
 		if got, _ := e["apiKey"].(string); got != "sk-token-1" {

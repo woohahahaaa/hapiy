@@ -191,6 +191,7 @@
     "conflictCount": "{{count}}个字段与推荐不一致",
     "modelCount": "{{count}}模型",
     "groupCount": "{{count}}分组",
+    "noAvailableGroups": "勾选的供应商已不存在，请重新选择",
     "fieldsPendingSync": "{{count}}字段待同步",
     "pendingBadge": "[待同步]",
     "providersPendingSync": "{{count}}个供应商待同步"

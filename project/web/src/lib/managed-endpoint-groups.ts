@@ -13,6 +13,18 @@ export type ManagedEndpointGroup = {
   readonly ruleTag: string | null
   /** 归纳进本组的 endpoint（同一条规则的 live endpoint，含本组自己的）。 */
   readonly hits: readonly string[]
+  /**
+   * 本组勾选供应商声明的 endpoint（= hits / [endpoint]）：弹窗 endpoint
+   * 下拉的可选项。空 = 供应商没声明任何 endpoint，才允许手写。
+   */
+  readonly declaredEndpoints: readonly string[]
+  /**
+   * 本组存量分组用过的 endpoint（含已不再被声明的旧值）。只用于按 endpoint
+   * 回填后缀 / 模型来源，绝不作为可选项展示——旧端点上游已不认。
+   */
+  readonly storedEndpoints: readonly string[]
+  /** 本组挂的勾选供应商 id（保存时写进分组，供成员判定，不再靠 endpoint 猜）。 */
+  readonly providerIds: readonly string[]
   readonly providerNames: readonly string[]
   readonly modelNames: readonly string[]
   readonly noEndpointProviderIds?: readonly string[]
@@ -39,7 +51,12 @@ export function deriveManagedEndpointGroups(input: {
     ruleIndex: number
     ruleName: string | null
     ruleTag: string | null
+    /** 第一条认领本组的存量 endpoint（决定是否改名）。 */
+    claimed?: string
     hits: string[]
+    declared: string[]
+    stored: string[]
+    ids: string[]
     providers: string[]
     models: string[]
   }
@@ -66,12 +83,17 @@ export function deriveManagedEndpointGroups(input: {
           ruleName: info?.ruleName ?? null,
           ruleTag: info?.tag ?? null,
           hits: [],
+          declared: [],
+          stored: [],
+          ids: [],
           providers: [],
           models: [],
         }
         byKey.set(key, cur)
       }
       if (!cur.hits.includes(endpoint)) cur.hits.push(endpoint)
+      if (!cur.declared.includes(endpoint)) cur.declared.push(endpoint)
+      if (!cur.ids.includes(opt.id)) cur.ids.push(opt.id)
       if (!cur.providers.includes(opt.name)) cur.providers.push(opt.name)
       for (const model of opt.models) {
         const declared = modelEndpoints[model] ?? []
@@ -82,9 +104,9 @@ export function deriveManagedEndpointGroups(input: {
     }
   }
 
-  // 存量分组：同一条规则下的第一个认领本组（并用它自己的 endpoint，保持
-  // 块名和 baseURL 不变）；同后缀的第二条就是同一个块（后端写入时也会合
-  // 并），忽略；不同后缀是另一个块，单独成组，避免保存时被删掉。
+  // 存量分组：同一条规则下的第一个认领本组（记下它用过的 endpoint，供后缀 /
+  // 来源回填）；同后缀的第二条就是同一个块（后端写入时也会合并），忽略；
+  // 不同后缀是另一个块，单独成组，避免保存时被删掉。
   const storedSuffix = new Map<string, string>()
   const extras: ManagedAgentGroup[] = []
   for (const stored of input.storedGroups) {
@@ -93,24 +115,35 @@ export function deriveManagedEndpointGroups(input: {
     const key = groupKeyOf(endpoint, input.rules)
     const cur = byKey.get(key)
     if (!cur) continue // 供应商没勾选 / 已删除：由调用方的「未配置 endpoint」逻辑兜底
+    if (!cur.stored.includes(endpoint)) cur.stored.push(endpoint)
     const suffix = (stored.suffix ?? '').trim()
     if (!storedSuffix.has(key)) {
       storedSuffix.set(key, suffix)
-      cur.endpoint = endpoint
+      cur.claimed = cur.claimed ?? endpoint
       continue
     }
     if (storedSuffix.get(key) === suffix) continue
     extras.push(stored)
   }
 
+  // 生效 endpoint：存量那个还在声明里就沿用（不改块名），否则跟随声明的第一个
+  // ——供应商端点改了，界面与生成一起收敛，而不是判成「分组没了」。
+  const effectiveOf = (claimed: string | undefined, declared: readonly string[], fallback: string): string => {
+    if (claimed && declared.includes(claimed)) return claimed
+    return declared[0] ?? fallback
+  }
+
   const groups: ManagedEndpointGroup[] = []
   for (const acc of byKey.values()) {
     groups.push({
-      endpoint: acc.endpoint,
+      endpoint: effectiveOf(acc.claimed, acc.declared, acc.endpoint),
       ruleIndex: acc.ruleIndex,
       ruleName: acc.ruleName,
       ruleTag: acc.ruleTag,
       hits: acc.hits.length > 0 ? acc.hits : [acc.endpoint],
+      declaredEndpoints: acc.declared.length > 0 ? acc.declared : [acc.endpoint],
+      storedEndpoints: acc.stored,
+      providerIds: acc.ids,
       providerNames: acc.providers,
       modelNames: acc.models,
     })
@@ -119,12 +152,16 @@ export function deriveManagedEndpointGroups(input: {
     const endpoint = stored.endpoint.trim()
     const info = input.rules[endpoint]
     const owner = byKey.get(groupKeyOf(endpoint, input.rules))
+    const declared = owner?.declared ?? []
     groups.push({
-      endpoint,
+      endpoint: effectiveOf(endpoint, declared, endpoint),
       ruleIndex: info?.ruleIndex ?? -1,
       ruleName: info?.ruleName ?? null,
       ruleTag: info?.tag ?? null,
       hits: owner && owner.hits.length > 0 ? owner.hits : [endpoint],
+      declaredEndpoints: declared.length > 0 ? declared : [endpoint],
+      storedEndpoints: owner ? [...owner.stored, endpoint] : [endpoint],
+      providerIds: owner ? owner.ids : [],
       providerNames: owner ? owner.providers : [],
       modelNames: owner ? owner.models : [],
     })
@@ -136,6 +173,9 @@ export function deriveManagedEndpointGroups(input: {
       ruleName: null,
       ruleTag: null,
       hits: [],
+      declaredEndpoints: [],
+      storedEndpoints: [],
+      providerIds: noEndpoint.ids,
       providerNames: noEndpoint.providers,
       modelNames: noEndpoint.models,
       noEndpointProviderIds: noEndpoint.ids,

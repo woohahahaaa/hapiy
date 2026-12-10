@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -346,18 +347,10 @@ func mergeGroupsByRuleKey(groups []model.ManagedAgentGroup, protocols []model.Ag
 }
 
 // membersOfGroup resolves a group's live members (shared by the flat read /
-// write paths; mirrored from the provider path's closure).
-func membersOfGroup(live map[string][]model.Provider, byID map[string]model.Provider, protocols []model.AgentProtocol, g model.ManagedAgentGroup) []model.Provider {
-	if members := membersByRule(live, g.Endpoint, protocols); len(members) > 0 {
-		return members
-	}
-	var out []model.Provider
-	for _, pid := range g.ProviderIDs {
-		if p, ok := byID[pid]; ok {
-			out = append(out, p)
-		}
-	}
-	return out
+// write paths; mirrored from the provider path's closure). legacyFallback is
+// the row's live providers, only supplied when the row has a single group.
+func membersOfGroup(live map[string][]model.Provider, byID map[string]model.Provider, protocols []model.AgentProtocol, g model.ManagedAgentGroup, legacyFallback []model.Provider) []model.Provider {
+	return groupMembers(g, live, byID, protocols, legacyFallback)
 }
 
 // persistFlatManagedContent caches the synced text on the row and records a
@@ -428,13 +421,22 @@ func rebuildManagedFlatBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfi
 		byID[p.ID] = p
 	}
 	groupsByKey := mergeGroupsByEndpointSuffix(groups)
-	basePrefix := managedBasePrefix(c, db, *m) + managedSourceMarkSuffix(*m)
+	// 单分组的存量行：分组没记自己的 provider_ids 时，成员退回该行的全部在线
+	// 供应商（供应商端点一改，分组就不再被误判成没有成员）。
+	var legacyFallback []model.Provider
+	if len(groupsByKey) == 1 {
+		legacyFallback = providersByIDs(ids, byID)
+	}
+	basePrefix := managedBasePrefix(c, db, *m) + managedSourceMarkSuffix(*m) + managedHostSuffix(*m)
 	// currentNames 只收「本轮真的会写出条目」的分组（与 provider 模式一致）。
 	current := make(map[string]bool, len(groupsByKey))
-	for _, g := range groupsByKey {
-		if len(membersOfGroup(live, byID, protocols, g)) == 0 {
+	effGroup := make(map[string]model.ManagedAgentGroup, len(groupsByKey))
+	for key, g := range groupsByKey {
+		members := membersOfGroup(live, byID, protocols, g, legacyFallback)
+		if len(members) == 0 {
 			continue
 		}
+		effGroup[key] = withEffectiveEndpoint(g, members)
 		current[providerBlockName(m.Name, g.Suffix)] = true
 	}
 	claimsElsewhere := otherManagedClaims(db, row.ID, m.ID)
@@ -442,25 +444,63 @@ func rebuildManagedFlatBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfi
 	// 同步会真正写文件，模型基础字段要尽量完整：只有这里阻塞等 models.dev。
 	mdModels, _ := modelsDev.load()
 	generated := make([]flatEntry, 0, len(groupsByKey))
-	for _, g := range groupsByKey {
-		members := membersOfGroup(live, byID, protocols, g)
+	for key, g := range groupsByKey {
+		members := membersOfGroup(live, byID, protocols, g, legacyFallback)
 		if len(members) == 0 {
 			continue
 		}
-		generated = append(generated, buildFlatGeneratedEntries(rule, g, members, m.APIKey, basePrefix, providerBlockName(m.Name, g.Suffix), mdModels)...)
+		generated = append(generated, buildFlatGeneratedEntries(rule, effGroup[key], members, m.APIKey, basePrefix, providerBlockName(m.Name, g.Suffix), mdModels)...)
 	}
 	entries, err := doc.entries()
 	if err != nil {
 		return "", 0, err
 	}
+	selfMark := model.ManagedHostMarkID(m.ID)
+	knownMarks := knownHostMarkIDs(db)
+	ownsEntry := func(e flatEntry) bool {
+		if selfMark != "" && slices.Contains(model.ManagedHostMarkIDsIn(e.Cfg), selfMark) {
+			return true
+		}
+		return flatMarkerOwned(flatEntryMarker(e), *m, owned, claimsElsewhere)
+	}
+	// 孤儿条目：带 host 标记、但标记对应的托管行已经不在了（删行时目标文件
+	// 不可达等情况下留下的），别让它当成用户模型留在文件里。
+	orphanEntry := func(e flatEntry) bool {
+		marks := model.ManagedHostMarkIDsIn(e.Cfg)
+		if len(marks) == 0 || claimsElsewhere[flatEntryMarker(e)] {
+			return false
+		}
+		for _, mk := range marks {
+			if knownMarks[mk] {
+				return false
+			}
+		}
+		return true
+	}
+	// 生成条目写回本记录原来那条目所在的位置（相对位置不变）：锚点 = 文件里
+	// 第一条属于本行的条目；文件里还没有本行的条目时追加到末尾。
+	anchor := -1
+	for i, e := range entries {
+		if ownsEntry(e) {
+			anchor = i
+			break
+		}
+	}
 	kept := make([]flatEntry, 0, len(entries)+len(generated))
-	for _, e := range entries {
-		if flatMarkerOwned(flatEntryMarker(e), *m, owned, claimsElsewhere) {
+	inserted := false
+	for i, e := range entries {
+		if i == anchor && !inserted {
+			kept = append(kept, generated...)
+			inserted = true
+		}
+		if ownsEntry(e) || orphanEntry(e) {
 			continue
 		}
 		kept = append(kept, e)
 	}
-	kept = append(kept, generated...)
+	if !inserted {
+		kept = append(kept, generated...)
+	}
 	doc.replace(kept)
 	formatted, err := doc.text()
 	if err != nil {
@@ -480,6 +520,7 @@ func rebuildManagedFlatBlocks(c *gin.Context, db *gorm.DB, row *model.AgentConfi
 		return "", 0, err
 	}
 	recordFlatSyncedBlocks(db, m, current)
+	persistEffectiveGroupEndpoints(db, m, groupsByKey, effGroup)
 	synced := 0
 	for _, e := range generated {
 		synced += len(e.Cfg)
@@ -509,10 +550,12 @@ func removeManagedFlatBlocks(db *gorm.DB, row *model.AgentConfigFile, m *model.M
 	}
 	claimsElsewhere := otherManagedClaims(db, row.ID, m.ID)
 	owned := flatOwnedNames(*m, nil, claimsElsewhere)
+	selfMark := model.ManagedHostMarkID(m.ID)
 	kept := make([]flatEntry, 0, len(entries))
 	removed := 0
 	for _, e := range entries {
-		if flatMarkerOwned(flatEntryMarker(e), *m, owned, claimsElsewhere) {
+		byMark := selfMark != "" && slices.Contains(model.ManagedHostMarkIDsIn(e.Cfg), selfMark)
+		if byMark || flatMarkerOwned(flatEntryMarker(e), *m, owned, claimsElsewhere) {
 			removed++
 			continue
 		}
@@ -549,9 +592,14 @@ func deriveManagedFlatProvider(db *gorm.DB, rule model.AgentTypeRule, row model.
 		byID[p.ID] = p
 	}
 	stored := mergeGroupsByRuleKey(storedGroups, protocols)
+	// 单分组存量行：分组没记自己的 provider_ids 时，成员退回该行的在线供应商。
+	var legacyFallback []model.Provider
+	if len(stored) == 1 {
+		legacyFallback = providersByIDs(view.ProviderIDs, byID)
+	}
 
 	for _, group := range stored {
-		if len(membersOfGroup(live, byID, protocols, group)) == 0 {
+		if len(membersOfGroup(live, byID, protocols, group, legacyFallback)) == 0 {
 			view.HiddenGroups = append(view.HiddenGroups, group)
 		}
 	}
@@ -568,31 +616,33 @@ func deriveManagedFlatProvider(db *gorm.DB, rule model.AgentTypeRule, row model.
 	}
 
 	for _, group := range stored {
-		members := membersOfGroup(live, byID, protocols, group)
+		members := membersOfGroup(live, byID, protocols, group, legacyFallback)
 		if len(members) == 0 {
 			continue
 		}
+		// 生成用实际端点（存的那个不在成员声明里就跟随声明第一个）。
+		eff := withEffectiveEndpoint(group, members)
 		mv := managedGroupView{
-			Endpoint:     group.Endpoint,
+			Endpoint:     eff.Endpoint,
 			Suffix:       group.Suffix,
 			ProviderIDs:  group.ProviderIDs,
 			ModelSources: group.ModelSources,
 		}
-		if ruleIndex := matchProtocolIndexByEndpoint(group.Endpoint, protocols); ruleIndex >= 0 {
+		if ruleIndex := matchProtocolIndexByEndpoint(eff.Endpoint, protocols); ruleIndex >= 0 {
 			mv.RuleName = protocols[ruleIndex].Name
-			mv.RuleTag = matchedEndpointTag(group.Endpoint, protocols[ruleIndex])
-			mv.Hits = endpointsSharingRule(live, group.Endpoint, protocols)
+			mv.RuleTag = matchedEndpointTag(eff.Endpoint, protocols[ruleIndex])
+			mv.Hits = endpointsSharingRule(live, eff.Endpoint, protocols)
 		}
 		if len(mv.Hits) == 0 {
-			mv.Hits = []string{group.Endpoint}
+			mv.Hits = []string{eff.Endpoint}
 		}
 		for _, p := range members {
 			mv.ProviderNames = append(mv.ProviderNames, p.Name)
 		}
-		mv.ModelNames = uniqueSorted(membersModelNamesForEndpoint(members, group.Endpoint, protocols))
+		mv.ModelNames = uniqueSorted(membersModelNamesForEndpoint(members, eff.Endpoint, protocols))
 		mv.ModelCount = len(mv.ModelNames)
 		blockName := providerBlockName(m.Name, group.Suffix)
-		genEntries := buildFlatGeneratedEntries(rule, group, members, m.APIKey, basePrefix, blockName, modelsDev.peek())
+		genEntries := buildFlatGeneratedEntries(rule, eff, members, m.APIKey, basePrefix, blockName, modelsDev.peek())
 		expected := map[string]any{"models": flatEntriesMap(genEntries)}
 		actualEntries := make([]flatEntry, 0, len(genEntries))
 		for _, e := range genEntries {
