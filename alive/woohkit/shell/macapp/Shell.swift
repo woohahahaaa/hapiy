@@ -77,9 +77,27 @@ final class DragBandView: NSView {
     /// 非激活时也接受第一下点击（跟真标题栏一样，不然要先点一下激活窗口）。
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    // 上一次按下（时间 + 位置）：用来自己再判一次双击，见 mouseDown。
+    private var lastDownTime: TimeInterval = 0
+    private var lastDownPoint = NSPoint.zero
+
     override func mouseDown(with event: NSEvent) {
-        shellDebug("band mouseDown clickCount=\(event.clickCount) x=\(Int(event.locationInWindow.x))")
-        if event.clickCount == 2 {
+        let now = event.timestamp
+        let point = event.locationInWindow
+        // 双击 = 系统设置里「双击标题栏」的动作。优先信 AppKit 给的 clickCount；
+        // 但它只有在两次点击都按「窗口拖拽」以外的方式送来时才累加，而第一次按下
+        // 已经进了 performDrag，真实鼠标的双击有可能被算成两次单击 —— 所以再用
+        // 「时间 + 位置」自己判一次（系统双击间隔内、几乎同一处），保证双击一定生效。
+        var isDouble = event.clickCount == 2
+        if !isDouble, lastDownTime > 0,
+           now - lastDownTime < NSEvent.doubleClickInterval,
+           hypot(point.x - lastDownPoint.x, point.y - lastDownPoint.y) < 4 {
+            isDouble = true
+        }
+        lastDownTime = now
+        lastDownPoint = point
+        if isDouble {
+            shellDebug("band 双击（clickCount=\(event.clickCount)）→ 双击标题栏动作")
             performTitlebarDoubleClick(on: window)
             return
         }
