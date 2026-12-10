@@ -78,6 +78,7 @@ final class DragBandView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
+        shellDebug("band mouseDown clickCount=\(event.clickCount) x=\(Int(event.locationInWindow.x))")
         if event.clickCount == 2 {
             performTitlebarDoubleClick(on: window)
             return
