@@ -42,7 +42,7 @@ describe('HelpPage 中英对照', () => {
     expect(html).toContain('hapiy帮助文档')
     expect(html).toContain('四步搭好第一条API转发工作流')
     expect(html).toContain('搜索文档')
-    expect(html).toContain('第1步-添加供应商')
+    expect(html).toContain('AI 模型的管理和转发平台')
   })
 
   it('英文模式渲染英文帮助与英文锚点', async () => {
@@ -51,7 +51,7 @@ describe('HelpPage 中英对照', () => {
     expect(html).toContain('hapiy Help')
     expect(html).toContain('Four steps to your first API forwarding workflow')
     expect(html).toContain('Search the docs')
-    expect(html).toContain('step-1-add-a-provider')
+    expect(html).toContain('management and forwarding platform for AI models')
     expect(html).not.toContain('四步搭好第一条API转发工作流')
   })
 })
