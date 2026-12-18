@@ -33,8 +33,8 @@ woohkit 是一个「框架 + 规范」：通用逻辑（alive、release、安装
   只对当次运行生效，kit 不记忆、不覆盖、不写回。
 - `shell`（可选，桌面壳外观，见第五节）：`glass`（默认 `true`）毛玻璃背景 /
   不透明主题色；`frameless`（默认 `true`）无边框顶部 / 系统原生标题栏；
-  `dragHeight`（默认 `8`）无边框时顶部留给拖窗口的空白带高度（px，0-400，0 =
-  页面顶到最上面）；`url`（默认空）外壳直接打开的地址（`http(s)://` 或
+  `dragHeight`（默认 `8`）无边框时顶部拖动区高度（px，0-400，0 = 不启用；
+  拖动区浮在页面上、不占页面位置）；`url`（默认空）外壳直接打开的地址（`http(s)://` 或
   `file://`，比如线上版 `https://app.example.com/` 或本地单页），留空 = 打开
   本机服务 `http://127.0.0.1:<defaultPort>/`。写死在这里，每个项目自己定；
   改完重新构建桌面壳（release 时打包 `INSTALL_DESKTOP=1` 的壳）才生效。
@@ -127,17 +127,25 @@ gen` 按它重生成。
 | `RELEASE_REPO` | ✓ | 发布到哪个仓库（owner/repo）。`gh` 需已登录并有权限 |
 | `RELEASE_PLATFORMS` | | 参与发布的平台，默认 `darwin-universal windows-amd64 linux-amd64 linux-arm64`（顺序即 SHA256SUMS 顺序） |
 | `RELEASE_PLATFORM_NOTE` | | release notes 里的一句话平台描述 |
-| `INSTALL_MIRROR` | | 非空则发布后把 `install.sh` / `install.ps1` / `README.md` 同步到该仓库 main |
+| `INSTALL_MIRROR` | | 非空则发布后把 `install.sh` / `install.ps1`（和 `install-shell.sh` / `install-shell.ps1`）/ `README.md` 同步到该仓库 main |
 | `proj_version` | ✓ | 输出当前版本号（不带 v） |
 | `proj_bump_version` | | 无参数发布时先自增版本号 |
 | `proj_build_web` | | 前端构建（在编二进制之前跑——把 web 编译进二进制的项目靠它） |
 | `proj_stage` | ✓ | `$1`=平台 `$2`=staging 目录：把该平台归档要装的东西全部放进去（二进制、附加目录、桌面壳……）。**stage 目录里是什么，归档里就是什么** |
+| `proj_stage_expected` | 建议 | `$1`=平台，输出该平台归档里必须存在的顶层条目（一行一个，名字不含空格）。release 打包前逐个断言「存在且非空」，并**只按这份清单打包**（不再 glob）；少一个/空一个就中止发布。写它就没法静默发出「少东西」的包——macOS 曾连续多个版本的归档里没有后端二进制而无人发现 |
+| `proj_stage_check` | 可选 | `$1`=平台 `$2`=staging 目录：本机平台真跑一次产物（如 `<exe> version`），跑不起来就中止。跨平台产物跑不了，交给 `proj_stage_expected` 兜 |
 | `proj_asset` | ✓ | `$1`=平台，输出归档文件名（固定不带版本号） |
+| `proj_shell_asset` | | `$1`=平台，输出「只装壳」那一份独立产物名（见第五节）；没实现就没有 `install-shell` |
+| `proj_stage_extras` | | `$1`=平台 `$2`=staging 目录 `$3`=产物目录：从 staging 里再切几个独立产物出来，把名字写进 stdout（会一起进 `SHA256SUMS`） |
 | `proj_release_notes_extra` | | 追加到 release notes 的段落 |
 
-流程：`proj_build_web` → 逐平台 `proj_stage` + 打包（扩展名决定 `tar.gz`/`zip`）
-→ `version.txt` + `SHA256SUMS` → 渲染 `install.sh` / `install.ps1` 写回项目根
-→ `gh release create`（`--title "$APP_NAME $VERSION"`）→ 可选镜像同步。
+流程：`proj_build_web` → 逐平台 `proj_stage` + 产物断言（`proj_stage_expected` /
+`proj_stage_check`）+ 打包（扩展名决定 `tar.gz`/`zip`）+ `proj_stage_extras`
+→ `version.txt` + `SHA256SUMS` → 渲染 `install.sh` / `install.ps1`
+（和 `install-shell.sh` / `install-shell.ps1`，见第四节）写回项目根
+→ 资产体积漂移比对（比上一版缩水超 `RELEASE_DRIFT_PCT`（默认 40）% 即中止，
+`RELEASE_DRIFT_SKIP=1` 跳过） → `gh release create`（`--title "$APP_NAME $VERSION"`）
+→ 可选镜像同步。
 
 ### 用法
 
@@ -148,10 +156,16 @@ gen` 按它重生成。
 ./alive/release.sh --render-only  # 同上且保留临时产物目录
 ```
 
-## 四、安装器渲染配置（决定 install.sh / install.ps1）
+## 四、安装器渲染配置（决定 install.sh / install.ps1 / install-shell.sh / install-shell.ps1）
 
 模板在 kit 的 `installers/`，release 时按下列变量渲染成自包含单文件写回项目
 （`curl … | sh` 入口不能依赖外部文件，所以是渲染不是引用）。
+
+`install-shell.sh` / `install-shell.ps1` 是「只装壳」的那一条：下载
+`proj_shell_asset` 给的独立产物（`proj_stage_extras` 从 staging 里切出来的那一份，
+只有几 MB，不是整包），只把桌面壳装上去，前后端与自启都不动；壳要打开的地址由
+`<ENV>_SHELL_URL` 给（见第五节）。项目没实现 `proj_shell_asset` 时，这两个脚本
+里那条命令自己会拒绝执行。
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -172,7 +186,9 @@ gen` 按它重生成。
 - 两者读项目 `alive/woohkit.json` 的 `name` / `id` / `defaultPort`，可选
   （写在 `project.sh`）：`SHELL_THEME`（`#rrggbb`，默认 `#0a0202`）、
   `SHELL_BUNDLE_ID`、`SHELL_ICON`（默认 `<web|public>/public/icon-512.png`）
-- 壳的行为：窗口只打开 `http://127.0.0.1:<端口>`（端口从 `<用户目录>/.<APP_ID>/port`
+- 壳的行为：窗口打开 `<用户目录>/.<APP_ID>/shell-url` 里那个地址（运行时那一份，
+  `install-shell` 写的，就是「装壳时那一页的地址」）；没有这个文件才看 `shell.url`
+  预设，再没有才回到本机 `http://127.0.0.1:<端口>`（端口从 `<用户目录>/.<APP_ID>/port`
   读，读不到退回 `DEFAULT_PORT`）；外链交给系统浏览器。这些由 kit 保证，项目
   无需写任何壳代码。
 - **外观按项目配在 `alive/woohkit.json` 的 `shell` 块**（各字段互相独立，
@@ -182,26 +198,24 @@ gen` 按它重生成。
     底色上铺半透明卡片）才看得见；体系上 macOS 全版本有（`NSVisualEffectView`，
     Zen Browser 同款做法），Windows 只有 Win11 22H2+ 有（DWM Acrylic 系统
     材质），更老的系统自动退回主题色纯色，不会黑屏。
-  - `"frameless"`：`true` 无边框顶部（macOS 只剩红绿灯、页面顶到红绿灯下面；
-    Windows 自绘标题条，右端最小化/最大化/关闭），`false` 系统原生标题栏
-    （macOS 带应用名，Windows 深色标题栏 + 系统按钮）。无边框时顶部 28px
-    （Windows 32px）是拖动带：**按住挪窗口、双击最大化/还原**（读系统设置
-    「双击窗口标题栏时」），**页面点不到那一带**；窗口边缘可拉伸、贴边分屏照旧。
-  - `"dragHeight"`：无边框时**顶部留给拖窗口的空白带高度**（px，整数 0-400，
-    默认 `8`）。留白带按住即拖窗口、双击最大化/还原（跟随系统设置），**页面从
-    它下方开始**（0 = 页面顶到最上面，跟旧版一样）。**带子的颜色跟着页面走**：
-    壳读页面顶部左右两处实际显示的底色（左边是侧栏就分两段画），直接画成同色
-    ——页面不用改代码；底色是半透明（玻璃）就照原样叠在毛玻璃上，全透明就保持
-    毛玻璃。macOS 的红绿灯由系统画、颜色自适应；Windows 上自绘的窗口按钮会按
-    底色的明暗自动换深/浅。只在 `frameless: true` 时生效——原生标题栏本来就能拖。
-    macOS 上红绿灯约占顶部 28px，留白小于它时红绿灯会压在页面顶上；Windows 取
-    `max(dragHeight, 自绘标题条 32)`，所以留白不挤掉窗口按钮。想给每个项目不同
-    的拖动带就改这个值，不用动壳代码。
-  - `"url"`：默认 `""` = 打开本机 `http://127.0.0.1:<端口>/`；填了 `http(s)://`
-    地址就先打开它（线上版，如 `"https://or.hihy.me:6060/"`），也可以
-    `file://` 指向本地单页。**启动时会先探一次预设地址（4 秒）**：通了开它，
-    不通自动退回本机服务（本机没起就一直按原地址重试）；`file://` 不探测、
-    直接打开。预设那个站的同源导航留在窗口里，其它外链仍交给系统浏览器。
+  - `"frameless"`：`true` 无边框顶部（macOS 只剩红绿灯浮在页面之上、**页面铺满
+    整窗、顶到窗口最上沿，没有顶部留白带/接缝**；Windows 页面同样铺满整窗，右上
+    浮着最小化/最大化/关闭按钮），`false` 系统原生标题栏（macOS 带应用名，Windows
+    深色标题栏 + 系统按钮）。无边框时在顶部 `dragHeight` 像素内，落在非交互、不可
+    选中的地方按住挪即拖动窗口，双击最大化/还原（macOS 读系统设置「双击窗口标题
+    栏时」，Windows 切换最大化/还原）；按钮/链接/输入框/cursor 非默认处/可选文字
+    都留给页面自己（页面也可用 `.no-drag` / `data-no-drag` 排除某块）。窗口边缘
+    可拉伸、贴边分屏照旧。
+  - `"dragHeight"`：无边框时顶部拖动区高度（px，整数 0-400，默认 `8`，`0` = 不启用）。
+    页面不挪位、照常从窗口最顶渲染，这条值只决定浮在页面顶部的拖动区有多高（macOS
+    与 Windows 同义，不做最小值兜底）；文字仍可选中，交互元素照常点击。只在
+    `frameless: true` 时生效——原生标题栏本来就能拖。
+  - `"url"`：**构建时**的兜底地址。默认 `""` = 打开本机 `http://127.0.0.1:<端口>/`；
+    填了 `http(s)://` 地址就先打开它（线上版，如 `"https://or.hihy.me:6060/"`），
+    也可以 `file://` 指向本地单页。优先于它的是运行时的 `shell-url`（上面那条），
+    所以同一份壳发出去也能被 `install-shell` 指到任意一页。**启动时会先探一次这个
+    地址（4 秒）**：通了开它，不通自动退回本机服务（本机没起就一直按原地址重试）；
+    `file://` 不探测、直接打开。这个站的同源导航留在窗口里，其它外链仍交给系统浏览器。
 
 ## 六、PWA（图标 / manifest / service worker 生成）
 
@@ -255,3 +269,16 @@ gen` 按它重生成。
   `tools/sync.sh <项目目录> --check` 只对比不写。
 - 契约版本：`alive/woohkit/VERSION`；kit 升级后看仓库 Release notes /
   `CONTRACT.md` 的 diff，钩子签名变了这里会写清楚。
+
+## 八、维护 kit 的硬性规矩
+
+kit 是 `#!/usr/bin/env sh`（macOS/Linux 都会落到 bash/dash），**函数内的参数和
+局部量不要用裸名字**——`pkgdir` / `out` / `dir` / `mode` 这类。POSIX sh 没有
+`local`，被调函数会把同名参数写回调用者：`kit_go_universal` 曾因此把 `lipo`
+的输出写成临时目录里的 `arm64` 文件，紧接着连临时目录一起删掉，macOS 归档从
+v1.5.22 起连续多个版本没有后端二进制而全链路校验通过。规矩：kit 内部函数统一
+用短前缀（`kit_go_universal` → `u*`），或显式 `local`。
+
+同理，凡是"生成产物"的助手，收尾都要断言产物真的躺在预期路径上（`[ -s … ]`），
+退出码 0 不代表写出了东西；release 侧的兜底是 `proj_stage_expected` 清单断言与
+跨版本体积漂移比对。

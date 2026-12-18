@@ -10,14 +10,13 @@
 #   SHELL_BUNDLE_ID   bundle id，默认 dev.<APP_ID>.app
 #   SHELL_ICON        图标源 png，默认 <web|public>/public/icon-512.png
 #
-# 桌面壳外观（毛玻璃背景 / 无边框顶部 / 顶部留白 / 预设地址）不看 project.sh，看项目
+# 桌面壳外观（毛玻璃背景 / 无边框顶部 / 顶部拖动区 / 预设地址）不看 project.sh，看项目
 # alive/woohkit.json 的 shell 块（都可选，默认 true / true / 8 / 空）：
 #   "shell": { "glass": true, "frameless": true, "dragHeight": 8, "url": "" }
 # glass=true：整窗 NSVisualEffectView 毛玻璃（页面半透明才看得见）；
-# frameless=true：隐藏标题栏只剩红绿灯；
-# dragHeight：无边框时顶部留给拖窗口的空白高度（px），页面从它下方开始（0=页面顶到
-# 红绿灯下面，跟旧版一样）；这条带子的颜色跟着页面顶部实际显示的颜色走（左边是侧栏
-# 就分两段），页面不用动；
+# frameless=true：隐藏标题栏只剩红绿灯；页面铺满整窗、顶到窗口最上沿，没有留白带；
+# 顶部非交互处按住即拖窗、双击照系统设置最大化/还原（文字可选、交互元素照常点）；
+# dragHeight：顶部可拖窗口区域的高度（px，0-400，默认 8；0=不启用，不占页面位置）；
 # url 填了（http(s):// 或 file://）就直接打开它，留空=打开本机服务。
 #
 # 依赖 swiftc（Xcode Command Line Tools）、lipo、sips、iconutil；产物为
@@ -39,7 +38,7 @@ BUNDLE_ID="${SHELL_BUNDLE_ID:-dev.$APP_ID.app}"
 # 外观两个开关：来自 woohkit.json 的 shell 块（kit_load_project_json 导出 1/0）
 case "$SHELL_GLASS" in 1) GLASS=true ;; *) GLASS=false ;; esac
 case "$SHELL_FRAMELESS" in 1) FRAMELESS=true ;; *) FRAMELESS=false ;; esac
-# 顶部留白高度（shell.dragHeight，px）：无边框时页面从它下方开始，留白处拖窗口。
+# 顶部可拖窗口区域高度（shell.dragHeight，px；页面本身铺满整窗，不占位；0=不启用）。
 DRAG_HEIGHT="${SHELL_DRAG_HEIGHT:-8}"
 # 预设地址（shell.url，留空=本机服务）；转义进 Swift 字符串字面量
 APP_URL_ESC=$(printf '%s' "$SHELL_URL" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
@@ -72,6 +71,7 @@ cat > "$WORK/Config.swift" <<EOF
 let kAppName = "$APP_NAME"
 let kDefaultPort = $DEFAULT_PORT
 let kPortRelPath = ".$APP_ID/port"
+let kUrlRelPath = ".$APP_ID/shell-url"
 let kThemeRed = $R
 let kThemeGreen = $G
 let kThemeBlue = $B

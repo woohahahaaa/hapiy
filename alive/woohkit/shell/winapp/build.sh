@@ -8,12 +8,13 @@
 #
 # 应用名 / 端口 / 主题色等来自项目 scripts/project.sh（与 shell/macapp/build.sh
 # 同一套配置：APP_NAME、APP_ID、DEFAULT_PORT、SHELL_THEME、SHELL_ICON）。
-# 桌面壳外观（毛玻璃背景 / 无边框顶部 / 顶部留白 / 预设地址）看项目 alive/woohkit.json
+# 桌面壳外观（毛玻璃背景 / 无边框顶部 / 顶部拖动区 / 预设地址）看项目 alive/woohkit.json
 # 的 shell 块（都可选，默认 true / true / 8 / 空）：
 #   "shell": { "glass": true, "frameless": true, "dragHeight": 8, "url": "" }
 # glass=true 时 Win11 22H2+ 出 DWM Acrylic，老系统自动退回主题色纯色；
-# dragHeight：无边框时顶部留给拖窗口的空白带高度（px，不小于自绘标题条 32）；
-# 这条带子的颜色跟着页面顶部实际显示的颜色走（左边是侧栏就分两段），页面不用动；
+# frameless=true：页面铺满整窗（顶到窗口最上沿），右上浮动最小化/最大化/关闭按钮；
+# 顶部非交互/非可选文字处按住拖窗、双击最大化/还原，交互元素和文字留给页面；
+# dragHeight：顶部可拖窗口区域的高度（px，0-400，默认 8；0=不启用，不占页面位置）；
 # url 填了（http(s):// 或 file://）就直接打开它，留空=打开本机服务。
 #
 # 依赖：.NET SDK（dotnet，或 ~/.dotnet/dotnet）、python3 + Pillow（生成 icon.ico）。
@@ -35,7 +36,7 @@ THEME="${SHELL_THEME:-#0a0202}"
 # 外观两个开关：来自 woohkit.json 的 shell 块（kit_load_project_json 导出 1/0）
 case "$SHELL_GLASS" in 1) GLASS=true ;; *) GLASS=false ;; esac
 case "$SHELL_FRAMELESS" in 1) FRAMELESS=true ;; *) FRAMELESS=false ;; esac
-# 顶部留白高度（shell.dragHeight，px）：无边框时页面从它下方开始，留白处拖窗口。
+# 顶部可拖窗口区域高度（shell.dragHeight，px）：页面铺满整窗不占位；0=不启用。
 DRAG_HEIGHT="${SHELL_DRAG_HEIGHT:-8}"
 # 预设地址（shell.url，留空=本机服务）；转义进 C# 字符串字面量
 APP_URL_ESC=$(printf '%s' "$SHELL_URL" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
@@ -82,6 +83,7 @@ namespace KitShell
         public const string AppName = "$APP_NAME";
         public const int DefaultPort = $DEFAULT_PORT;
         public const string PortRelPath = @".$APP_ID\\port";
+        public const string UrlRelPath = @".$APP_ID\\shell-url";
         public const int ThemeR = $R;
         public const int ThemeG = $G;
         public const int ThemeB = $B;

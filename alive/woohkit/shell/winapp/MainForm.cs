@@ -7,19 +7,19 @@
 //
 // 外观两个开关（ShellConfig.Glass / ShellConfig.Frameless，来自项目
 // alive/woohkit.json 的 shell 块）：
-//   - Frameless：自绘标题条——顶部 32px，右端三个窗口按钮（最小化/最大化/
-//     关闭），其余区域按住即拖动窗口；窗口边缘 6px 可拉伸。窗口本体仍是标准
-//     可调窗口（WM_NCCALCSIZE 把非客户区清掉），贴边分屏、双击最大化、圆角、
-//     投影都是系统原生行为。false = 系统原生标题栏（深色）。
-//     ShellConfig.DragHeight（shell.dragHeight）指定顶部留给拖窗口的空白带高度：
-//     页面从它下方开始，带内（除按钮外）按住即拖窗；取 max(DragHeight, 32)，
-//     不会挤掉自绘标题条上的窗口按钮。**这条带子的颜色跟着页面走**：壳读页面顶部
-//     实际显示的颜色（左右两处，侧栏布局分两段）刷上去，页面不用改代码；
-//     页面全透明就不刷、维持原来的主题色/玻璃。
+//   - Frameless：无边框，页面从窗口最顶铺满整窗；右端三个浮动窗口按钮（最小化/
+//     最大化/关闭，注入页面顶层的独立浮层）只占按钮自己的矩形，页面在别处照常
+//     显示/可点；窗口边缘 6px 可拉伸。窗口本体仍是标准可调窗口（WM_NCCALCSIZE
+//     把非客户区清掉），贴边分屏、圆角、投影都是系统原生行为。false = 系统原生
+//     标题栏（深色）。
+//     ShellConfig.DragHeight（shell.dragHeight）指定顶部可拖窗口区域高度：页面
+//     不挪位，在顶部这段高度内、落在非交互/不可选文字处按住挪 → 系统原生拖窗，
+//     双击 → 最大化/还原；按钮/链接/输入框、cursor 非默认处、可选文字都留给
+//     页面；0 = 不启用拖动区。窗口按钮不受这条高度影响。
 //   - Glass：Win11 22H2+（build ≥ 22621）用 DWM 系统背景材质（Acrylic）+ 扩展
-//     边框，页面底色透明、DWM 材质透出来（标题条用“黑=透明”的老规矩清底）；
+//     边框，页面底色透明、DWM 材质透出来（窗体在扩展边框区用黑清底 = 透明）；
 //     其它系统（Win10 等）自动退回主题色纯色，不会黑屏。页面用半透明背景
-//     （rgba/transparent）就透出玻璃；不透明时玻璃只在标题条/露出处显形。
+//     （rgba/transparent）就透出玻璃；不透明时盖住整窗。
 //
 // 本文件只写通用逻辑；应用名/端口/主题色/外观来自构建时生成的 ShellConfig.cs
 // （shell/winapp/build.sh），项目不要去改这里。
@@ -27,7 +27,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Globalization;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -42,110 +41,173 @@ namespace KitShell
     {
         private const int MaxRetries = 30;
 
-        // bandScript — 顶部留白带的颜色：读页面顶部实际显示的颜色报给外壳，让留白带
-        // 跟页面同色——页面不用为它做任何事。报两段：顶部左边（elementFromPoint(1,1)
-        // 往上找到第一个有底色的元素）和顶部右边（(w-2,1) 同理），加一个分界（左侧
-        // 元素的右边缘）——侧栏布局就是「左段侧栏色 + 右段内容色」，左右同色就整条
-        // 一个色。颜色用 1x1 canvas 归一化：oklch/rgba/#hex 什么写法都能拿到准确的
-        // sRGB 数字（半透明的照原样带 alpha）。没底色就退回 html/body（再退「盖住
-        // 大半个视口」的元素）；全透明报 none = 保持原样。主题切换（改 html/body 的
-        // class/style/data-theme）会重报；2 秒兜底扫一次。消息是字符串：
-        //   bg:r,g,b,a|r2,g2,b2,a2|split   或   bg:none
-        private const string BandScript = @"
+        // 注入页面的脚本（均只在顶层 frame 跑）：
+        //   - DragScript：顶部拖动区（ShellConfig.DragHeight > 0 时注入）；
+        //   - ButtonsScript：无边框时右端三个浮动窗口按钮（页面顶层独立浮层，
+        //     只占按钮矩形，页面其它地方照常可点）。
+        // 消息是字符串：drag / dblclick / min / max / close。
+        private static readonly string DragScript = @"
 (function () {
   if (window.top !== window) return;
-  if (window.__bgHook) return; window.__bgHook = 1;
-  function send(s) {
-    try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(s); } catch (e) { }
+  if (window.__dragHook) return; window.__dragHook = 1;
+  var BAND = " + ShellConfig.DragHeight + @", MOVE = 4;
+  var IGNORE = 'button,a,input,select,textarea,option,summary,video,audio,iframe,canvas,'
+    + 'label,[role=button],[role=slider],[role=tab],[role=link],[role=textbox],'
+    + '[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=menuitem],'
+    + '[draggable=true],[contenteditable],[onclick],.no-drag,[data-no-drag],'
+    + '#__woohkit_controls';
+  var down = null;
+  function post(kind) {
+    try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(kind); } catch (e) {}
   }
-  var cv = document.createElement('canvas');
-  cv.width = cv.height = 1;
-  var cx = cv.getContext('2d');
-  function rgbaOf(color) {
-    if (!color || color === 'transparent') return null;
-    cx.clearRect(0, 0, 1, 1);
-    cx.fillStyle = '#00000000';
-    cx.fillStyle = color;
-    cx.fillRect(0, 0, 1, 1);
-    var d = cx.getImageData(0, 0, 1, 1).data;
-    if (d[3] === 0) return null;
-    return { r: d[0], g: d[1], b: d[2], a: Math.round(d[3] / 2.55) / 100 };
-  }
-  function sameColor(a, b) {
-    if (!a || !b) return a === b;
-    return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
-  }
-  function ownBg(el) {
-    return (el && el.nodeType === 1) ? rgbaOf(getComputedStyle(el).backgroundColor) : null;
-  }
-  function effectiveBg(el) {
+  function cursorOf(el) {
     while (el && el.nodeType === 1) {
-      var c = ownBg(el);
-      if (c) return c;
+      var c = '';
+      try { c = getComputedStyle(el).cursor; } catch (e) {}
+      if (c && c !== 'auto' && c !== 'default' && c !== 'inherit') return c;
       el = el.parentElement;
     }
-    return null;
+    return '';
   }
-  function backdrop() {
-    var area = window.innerWidth * window.innerHeight;
-    var queue = [document.body || document.documentElement], n = 0;
-    while (queue.length && n++ < 400) {
-      var el = queue.shift();
-      if (!(el && el.nodeType === 1)) continue;
-      var c = rgbaOf(getComputedStyle(el).backgroundColor);
-      if (c) {
-        var r = el.getBoundingClientRect();
-        if (r.width * r.height >= area * 0.6) return c;
-      }
-      for (var i = 0; i < el.children.length; i++) queue.push(el.children[i]);
-    }
-    return null;
-  }
-  function pageBg() {
-    return rgbaOf(getComputedStyle(document.body).backgroundColor)
-        || rgbaOf(getComputedStyle(document.documentElement).backgroundColor)
-        || backdrop();
-  }
-  function pick() {
-    var w = window.innerWidth, base = pageBg();
-    var lEl = w > 2 ? document.elementFromPoint(1, 1) : null;
-    var rEl = w > 3 ? document.elementFromPoint(w - 2, 1) : null;
-    var left = effectiveBg(lEl) || base;
-    var right = effectiveBg(rEl) || left;
-    var split = 1;
-    if (!sameColor(left, right) && lEl && lEl !== rEl) {
-      var rr = lEl.getBoundingClientRect().right / w;
-      split = Math.max(0.02, Math.min(1, rr));
-    }
-    return { left: left, right: right, split: split };
-  }
-  var last = null;
-  function trySay() {
+  function onSelectableText(el, x, y) {
+    var r = null;
     try {
-      if (!document.body) return;
-      var p = pick();
-      var L = p.left, R = p.right || p.left;
-      var key = L ? [L.r, L.g, L.b, L.a, R.r, R.g, R.b, R.a, p.split].join(',') : 'none';
-      if (key === last) return;
-      last = key;
-      if (!L) { send('bg:none'); return; }
-      send('bg:' + [L.r, L.g, L.b, L.a].join(',') + '|'
-                 + [R.r, R.g, R.b, R.a].join(',') + '|' + p.split);
-    } catch (e) { }
-  }
-  trySay();
-  document.addEventListener('DOMContentLoaded', trySay);
-  window.addEventListener('load', trySay);
-  try {
-    var obs = new MutationObserver(trySay);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
-    document.addEventListener('DOMContentLoaded', function () {
-      if (document.body) {
-        obs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+      if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+      else if (document.caretPositionFromPoint) {
+        var p = document.caretPositionFromPoint(x, y);
+        if (p) r = { startContainer: p.offsetNode, startOffset: p.offset };
       }
-    });
-  } catch (e) { }
-  setInterval(trySay, 2000);
+    } catch (e) { r = null; }
+    if (!r || !r.startContainer || r.startContainer.nodeType !== 3) return false;
+    var tn = r.startContainer, pe = tn.parentElement;
+    if (!pe || !tn.nodeValue) return false;
+    try {
+      var cs = getComputedStyle(pe);
+      if (cs.userSelect === 'none' || cs.webkitUserSelect === 'none') return false;
+    } catch (e) {}
+    for (var off = Math.max(0, r.startOffset - 1); off <= Math.min(tn.length - 1, r.startOffset); off++) {
+      if (off < 0 || off >= tn.length) continue;
+      if (/\s/.test(tn.nodeValue.charAt(off))) continue;
+      var rg = document.createRange();
+      rg.setStart(tn, off); rg.setEnd(tn, off + 1);
+      var rc = rg.getBoundingClientRect();
+      if (rc.width > 0 && rc.height > 0 &&
+          x >= rc.left - 2 && x <= rc.right + 2 &&
+          y >= rc.top - 2 && y <= rc.bottom + 2) return true;
+    }
+    return false;
+  }
+  function blocked(el, x, y) {
+    if (!(el instanceof Element)) return true;
+    if (el.closest(IGNORE)) return true;
+    if (cursorOf(el)) return true;
+    if (onSelectableText(el, x, y)) return true;
+    return false;
+  }
+  window.addEventListener('mousedown', function (e) {
+    down = null;
+    if (e.button !== 0) return;
+    if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.clientY >= BAND) return;
+    var t = e.target;
+    if (!(t instanceof Element) || blocked(t, e.clientX, e.clientY)) return;
+    down = { x: e.clientX, y: e.clientY };
+    if (e.cancelable) e.preventDefault();
+  }, true);
+  window.addEventListener('mousemove', function (e) {
+    if (!down || e.buttons === 0) return;
+    var dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (dx * dx + dy * dy < MOVE * MOVE) return;
+    down = null;
+    if (e.cancelable) e.preventDefault();
+    post('drag');
+  }, true);
+  window.addEventListener('mouseup', function () { down = null; }, true);
+  window.addEventListener('blur', function () { down = null; });
+  window.addEventListener('dblclick', function (e) {
+    if (e.button !== 0 || e.clientY >= BAND) return;
+    var t = e.target;
+    if (!(t instanceof Element) || blocked(t, e.clientX, e.clientY)) return;
+    if (e.cancelable) e.preventDefault();
+    post('dblclick');
+  }, true);
+})();
+";
+
+        private const string ButtonsScript = @"
+(function () {
+  if (window.top !== window) return;
+  if (window.__woohkitButtons) return; window.__woohkitButtons = 1;
+  var CAPTION = 32, BTN = 46;
+  function post(kind) {
+    try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(kind); } catch (e) {}
+  }
+  function build() {
+    if (document.getElementById('__woohkit_controls')) return;
+    var host = document.createElement('div');
+    host.id = '__woohkit_controls';
+    host.style.cssText = 'position:fixed!important;top:0!important;right:0!important;'
+      + 'width:' + (BTN * 3) + 'px!important;height:' + CAPTION + 'px!important;'
+      + 'z-index:2147483647!important;pointer-events:none!important;'
+      + 'margin:0!important;padding:0!important;border:0!important;background:transparent!important;';
+    var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+    var css = ''
+      + '.wrap{position:absolute;top:0;right:0;display:flex;width:' + (BTN * 3) + 'px;height:' + CAPTION + 'px;pointer-events:none;}'
+      + '.btn{position:relative;width:' + BTN + 'px;height:' + CAPTION + 'px;margin:0;padding:0;border:0;'
+      + 'background:transparent;pointer-events:auto;cursor:default;outline:none;'
+      + '-webkit-user-select:none;user-select:none;-webkit-app-region:no-drag;}'
+      + '.btn:hover{background:rgba(128,128,128,.28);}'
+      + '.btn.close:hover{background:#c42b1c;}'
+      + '.glyph{position:absolute;left:50%;top:50%;display:block;'
+      + 'background:rgba(235,235,235,.96);box-shadow:0 0 1px rgba(0,0,0,.75),0 0 1px rgba(255,255,255,.35);}'
+      + '.min{width:10px;height:1px;transform:translate(-50%,-50%);}'
+      + '.max{width:10px;height:10px;margin:-1px 0 0 -1px;background:transparent!important;'
+      + 'border:1px solid rgba(235,235,235,.96);box-shadow:0 0 1px rgba(0,0,0,.75);transform:translate(-50%,-50%);}'
+      + '.restore{width:9px;height:9px;margin:-1px 0 0 -1px;background:transparent!important;'
+      + 'border:1px solid rgba(235,235,235,.96);box-shadow:0 0 1px rgba(0,0,0,.75);transform:translate(-50%,-50%);}'
+      + '.restore::before{content:"";position:absolute;left:2px;top:-4px;width:9px;height:9px;'
+      + 'border:1px solid rgba(235,235,235,.96);border-bottom:0;border-left:0;background:transparent;}'
+      + '.close-x{width:11px;height:11px;background:transparent!important;box-shadow:none;transform:translate(-50%,-50%);}'
+      + '.close-x::before,.close-x::after{content:"";position:absolute;left:5px;top:0;width:1px;height:11px;'
+      + 'background:rgba(235,235,235,.96);box-shadow:0 0 1px rgba(0,0,0,.75);}'
+      + '.close-x::before{transform:rotate(45deg);}'
+      + '.close-x::after{transform:rotate(-45deg);}'
+      + '.btn.close:hover .glyph{background:rgba(255,255,255,.96)!important;}'
+      + '.btn.close:hover .close-x{background:transparent!important;}'
+      + '.btn.close:hover .close-x::before,.btn.close:hover .close-x::after{background:rgba(255,255,255,.96);box-shadow:none;}';
+    var st = document.createElement('style');
+    st.textContent = css;
+    root.appendChild(st);
+    var wrap = document.createElement('div');
+    wrap.className = 'wrap';
+    function make(kind, cls) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ' + cls;
+      b.setAttribute('aria-label', kind);
+      var g = document.createElement('span');
+      g.className = 'glyph ' + (kind === 'min' ? 'min' : kind === 'close' ? 'close-x' : 'max');
+      b.appendChild(g);
+      b.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      b.addEventListener('dblclick', function (e) { e.preventDefault(); e.stopPropagation(); });
+      b.addEventListener('click', function (e) {
+        e.preventDefault(); e.stopPropagation(); post(kind);
+      });
+      wrap.appendChild(b);
+      return b;
+    }
+    make('min', 'minbtn');
+    var maxBtn = make('max', 'maxbtn');
+    make('close', 'close');
+    root.appendChild(wrap);
+    (document.documentElement || document.body).appendChild(host);
+    window.__woohkitWinState = function (maximized) {
+      var g = maxBtn.querySelector('.glyph');
+      if (g) g.className = 'glyph ' + (maximized ? 'restore' : 'max');
+    };
+  }
+  if (document.documentElement) build();
+  else document.addEventListener('DOMContentLoaded', build);
 })();
 ";
 
@@ -188,6 +250,12 @@ namespace KitShell
         [DllImport("user32.dll")]
         private static extern bool IsZoomed(IntPtr hwnd);
 
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+
         private static void ApplyDarkTitlebar(Form form)
         {
             // DWMWA_USE_IMMERSIVE_DARK_MODE：20 是 Win10 2004+/Win11 的官方值，
@@ -228,18 +296,11 @@ namespace KitShell
         private readonly string _initialUrl;
         private int _retries;
 
-        // 无边框模式的度量与状态（Frameless 关掉时都为 0/空）。
+        // 无边框模式的度量与状态（Frameless 关掉时都为 0）。
         private readonly int _captionH;
-        private readonly int _bandH;
         private readonly int _btnW;
         private readonly int _resizeB;
         private bool _backdropOk;
-        private int _hotButton = -1;
-
-        // 顶部留白带的颜色（页面 bandScript 报来；没报 = 原样：主题色 / 玻璃）。
-        private Color? _bandColor;
-        private Color? _bandColor2;
-        private double _bandSplit = 1;
 
         public MainForm(string initialUrl = null)
         {
@@ -250,10 +311,6 @@ namespace KitShell
                 _captionH = (int)Math.Round(32.0 * DeviceDpi / 96.0);
                 _btnW = (int)Math.Round(46.0 * DeviceDpi / 96.0);
                 _resizeB = (int)Math.Round(6.0 * DeviceDpi / 96.0);
-                // 顶部留白（shell.dragHeight）：页面从它下方开始；不小于标题条，
-                // 免得挤掉右端三个窗口按钮。
-                _bandH = Math.Max(_captionH,
-                    (int)Math.Round(ShellConfig.DragHeight * DeviceDpi / 96.0));
             }
 
             Text = ShellConfig.AppName;
@@ -268,9 +325,9 @@ namespace KitShell
             if (ShellConfig.Frameless)
             {
                 // 保留“标准可调窗口”本体（原生拉伸/分屏/最大化/圆角投影），
-                // 非客户区由 WM_NCCALCSIZE 画没（见 WndProc）。
-                Padding = new Padding(0, _bandH, 0, 0);
+                // 非客户区由 WM_NCCALCSIZE 画没（见 WndProc）；页面铺满整窗。
                 DoubleBuffered = true;
+                ResizeRedraw = true;
             }
             else
             {
@@ -351,10 +408,18 @@ namespace KitShell
                 }
                 if (m.Msg == WM_NCHITTEST)
                 {
+                    var pt = PointToClient(LParamPoint(m.LParam));
+                    // 右端三个浮动窗口按钮（页面里的浮层）：即使贴着窗口上沿/右沿，
+                    // 也把鼠标交给页面点按钮，不让系统当成拉伸边框。
+                    if (InCaptionButtons(pt))
+                    {
+                        m.Result = (IntPtr)1;    // HTCLIENT
+                        return;
+                    }
                     base.WndProc(ref m);
                     if (m.Result.ToInt32() == 1)    // HTCLIENT
                     {
-                        m.Result = (IntPtr)RefineHitTest(PointToClient(LParamPoint(m.LParam)));
+                        m.Result = (IntPtr)RefineHitTest(pt);
                     }
                     return;
                 }
@@ -367,14 +432,21 @@ namespace KitShell
             base.WndProc(ref m);
         }
 
+        // 右端三个窗口按钮的矩形（页面浮层占的地方；物理像素）。
+        private bool InCaptionButtons(Point p)
+        {
+            return ShellConfig.Frameless && _captionH > 0 &&
+                   p.X >= ClientSize.Width - 3 * _btnW && p.X < ClientSize.Width &&
+                   p.Y >= 0 && p.Y < _captionH;
+        }
+
         private int RefineHitTest(Point p)
         {
-            const int HTCLIENT = 1, HTCAPTION = 2;
+            const int HTCLIENT = 1;
             const int HTLEFT = 10, HTRIGHT = 11, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14;
             const int HTBOTTOM = 15, HTBOTTOMLEFT = 16, HTBOTTOMRIGHT = 17;
 
-            // 右端三个按钮：留给自绘按钮收鼠标
-            if (p.Y < _captionH && p.X >= ClientSize.Width - 3 * _btnW) return HTCLIENT;
+            if (InCaptionButtons(p)) return HTCLIENT;
 
             if (WindowState == FormWindowState.Normal)
             {
@@ -389,16 +461,7 @@ namespace KitShell
                 if (top) return HTTOP;
                 if (bottom) return HTBOTTOM;
             }
-            if (p.Y < _bandH) return HTCAPTION;    // 标题条 + 顶部留白：拖窗口
             return HTCLIENT;
-        }
-
-        private int ButtonAt(Point p)
-        {
-            if (!ShellConfig.Frameless || p.Y < 0 || p.Y >= _captionH) return -1;
-            int x0 = ClientSize.Width - 3 * _btnW;
-            if (p.X < x0) return -1;
-            return (p.X - x0) / _btnW;    // 0=最小化 1=最大化/还原 2=关闭
         }
 
         private void ToggleMaximize()
@@ -408,134 +471,24 @@ namespace KitShell
                 : FormWindowState.Maximized;
         }
 
-        /// bandScript 报来的页面底色 → 顶部留白带刷成页面同色（跟 macOS 壳一致）。
-        /// 消息形如 "bg:23,23,23,1|23,23,23,1|0.172" 或 "bg:none"。
-        private void ApplyBandMessage(string body)
+        private void BeginWindowDrag()
         {
-            if (body == "none")
-            {
-                _bandColor = null;
-                _bandColor2 = null;
-                _bandSplit = 1;
-                Invalidate();
-                return;
-            }
-            var parts = body.Split('|');
-            _bandColor = ParseBandColor(parts.Length > 0 ? parts[0] : null);
-            _bandColor2 = parts.Length > 1 ? ParseBandColor(parts[1]) : null;
-            double split = 1;
-            if (parts.Length > 2)
-            {
-                double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out split);
-            }
-            _bandSplit = Math.Max(0, Math.Min(1, split));
-            Invalidate();
-        }
-
-        /// 「r,g,b,a」→ Color；解析不了或全透明给 null（= 不画，保持原样）。
-        private static Color? ParseBandColor(string s)
-        {
-            if (string.IsNullOrEmpty(s) || s == "none") return null;
-            var n = s.Split(',');
-            if (n.Length < 4) return null;
-            int r, g, b;
-            double a;
-            if (!int.TryParse(n[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out r) ||
-                !int.TryParse(n[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out g) ||
-                !int.TryParse(n[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out b) ||
-                !double.TryParse(n[3], NumberStyles.Float, CultureInfo.InvariantCulture, out a) ||
-                a <= 0)
-            {
-                return null;
-            }
-            r = Math.Max(0, Math.Min(255, r));
-            g = Math.Max(0, Math.Min(255, g));
-            b = Math.Max(0, Math.Min(255, b));
-            int alpha = (int)Math.Round(Math.Max(0, Math.Min(1, a)) * 255);
-            return Color.FromArgb(alpha, r, g, b);
-        }
-
-        /// 带子底色偏亮时，自绘的窗口图标要用深色才看得见。
-        private static bool IsLightBand(Color c)
-        {
-            return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 150;
+            if (!ShellConfig.Frameless || !IsHandleCreated) return;
+            ReleaseCapture();
+            // 让系统走原生标题栏拖动循环（最大化时系统自己会先还原再拖）。
+            SendMessage(Handle, 0x00A1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (!ShellConfig.Frameless || _captionH == 0) return;
-
-            var g = e.Graphics;
-            bool lightBand = _bandColor.HasValue && IsLightBand(_bandColor.Value);
-            if (_bandColor.HasValue)
+            if (_backdropOk)
             {
-                // 页面底色：整条留白带刷成页面同色（侧栏布局分两段），窗口按钮画在上面
-                int cut = (_bandColor2.HasValue && _bandSplit < 1)
-                    ? (int)Math.Round(ClientSize.Width * _bandSplit)
-                    : ClientSize.Width;
-                using (var b = new SolidBrush(_bandColor.Value))
-                {
-                    g.FillRectangle(b, 0, 0, cut, _bandH);
-                }
-                if (cut < ClientSize.Width && _bandColor2.HasValue)
-                {
-                    using (var b = new SolidBrush(_bandColor2.Value))
-                    {
-                        g.FillRectangle(b, cut, 0, ClientSize.Width - cut, _bandH);
-                    }
-                }
-            }
-            else if (_backdropOk)
-            {
-                // 扩展边框区里黑色 = 全透明：清掉上一次画的按钮，露出玻璃
+                // 扩展边框区里黑色 = 全透明：整窗清黑，页面半透明处才透出 DWM 材质
+                // （页面不透明时由 WebView2 整块盖住）；原生标题栏 + 玻璃同理。
                 using (var b = new SolidBrush(Color.Black))
                 {
-                    g.FillRectangle(b, 0, 0, ClientSize.Width, _bandH);
-                }
-            }
-
-            int x0 = ClientSize.Width - 3 * _btnW;
-            for (int i = 0; i < 3; i++)
-            {
-                var r = new Rectangle(x0 + i * _btnW, 0, _btnW, _captionH);
-                if (i == _hotButton)
-                {
-                    Color hover = i == 2
-                        ? Color.FromArgb(196, 43, 28)
-                        : (lightBand ? Color.FromArgb(28, 0, 0, 0) : Color.FromArgb(64, 255, 255, 255));
-                    using (var b = new SolidBrush(hover))
-                    {
-                        g.FillRectangle(b, r);
-                    }
-                }
-                var fg = (i == 2 && _hotButton == 2)
-                    ? Color.White
-                    : (lightBand ? Color.FromArgb(60, 60, 60) : Color.FromArgb(232, 232, 232));
-                using (var pen = new Pen(fg, 1f))
-                {
-                    int cx = r.X + _btnW / 2, cy = r.Height / 2, s = 5;
-                    if (i == 0)          // 最小化
-                    {
-                        g.DrawLine(pen, cx - s, cy, cx + s, cy);
-                    }
-                    else if (i == 1)     // 最大化 / 还原
-                    {
-                        if (WindowState == FormWindowState.Maximized)
-                        {
-                            g.DrawRectangle(pen, cx - s, cy - s + 3, 2 * s - 3, 2 * s - 3);
-                            g.DrawRectangle(pen, cx - s + 3, cy - s, 2 * s - 3, 2 * s - 3);
-                        }
-                        else
-                        {
-                            g.DrawRectangle(pen, cx - s, cy - s, 2 * s, 2 * s);
-                        }
-                    }
-                    else                 // 关闭
-                    {
-                        g.DrawLine(pen, cx - s, cy - s, cx + s, cy + s);
-                        g.DrawLine(pen, cx - s, cy + s, cx + s, cy - s);
-                    }
+                    e.Graphics.FillRectangle(b, ClientRectangle);
                 }
             }
         }
@@ -543,31 +496,23 @@ namespace KitShell
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            Invalidate();
+            if (ShellConfig.Frameless || _backdropOk) Invalidate();
+            UpdateWindowButtonsState();
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        private void UpdateWindowButtonsState()
         {
-            base.OnMouseMove(e);
-            int h = ButtonAt(e.Location);
-            if (h != _hotButton) { _hotButton = h; Invalidate(); }
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            if (_hotButton != -1) { _hotButton = -1; Invalidate(); }
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            if (e.Button != MouseButtons.Left) return;
-            switch (ButtonAt(e.Location))
+            try
             {
-                case 0: WindowState = FormWindowState.Minimized; break;
-                case 1: ToggleMaximize(); break;
-                case 2: Close(); break;
+                var core = _view.CoreWebView2;
+                if (!ShellConfig.Frameless || core == null) return;
+                bool max = WindowState == FormWindowState.Maximized;
+                core.ExecuteScriptAsync(
+                    "window.__woohkitWinState&&window.__woohkitWinState(" + (max ? "true" : "false") + ")");
+            }
+            catch
+            {
+                // 页面还没就绪：下一次导航/窗口变化再同步。
             }
         }
 
@@ -592,8 +537,46 @@ namespace KitShell
             return "http://127.0.0.1:" + port + "/";
         }
 
-        // 外壳打开的地址：shell.url 预设优先；开机探一次，不通退回本机服务。
-        // （不来回切：WebView2 对 cert/网络错误的处理方式因版本而异，启动时定一次最稳。）
+        // 壳要打开的地址里，运行时可写的那一份：PortRelPath 隔壁的 shell-url
+        // （「只装壳」的安装脚本写的，写的就是当时那一页的地址）。读到就用它，
+        // 读不到再去看构建时预设的 ShellConfig.AppUrl。
+        private static string RuntimeAppUrl()
+        {
+            try
+            {
+                var path = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    ShellConfig.UrlRelPath);
+                var text = File.ReadAllText(path).Trim();
+                if (text.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                {
+                    return text;
+                }
+                var uri = new Uri(text, UriKind.Absolute);
+                if ((uri.Scheme == "http" || uri.Scheme == "https") && uri.Host.Length > 0)
+                {
+                    return text;
+                }
+            }
+            catch
+            {
+                // 没有 shell-url 文件，或里面的东西不成地址：退回预设。
+            }
+            return null;
+        }
+
+        // 这个壳认作「自己的」那个站：运行时的 shell-url 优先，其次构建时预设的
+        // shell.url。本机服务不在其中（另有 IsLocal）。
+        private static string ConfiguredAppUrl()
+        {
+            var runtime = RuntimeAppUrl();
+            if (!string.IsNullOrEmpty(runtime)) return runtime;
+            return string.IsNullOrEmpty(ShellConfig.AppUrl) ? null : ShellConfig.AppUrl;
+        }
+
+        // 外壳打开的地址：运行时的 shell-url / 预设的 shell.url 优先；开机探一次，
+        // 不通退回本机服务。（不来回切：WebView2 对 cert/网络错误的处理方式因版本
+        // 而异，启动时定一次最稳。）
         private string _currentUrl;
 
         private void OpenUrl(string url)
@@ -604,23 +587,24 @@ namespace KitShell
 
         private async void ResolveStartupUrl()
         {
-            if (string.IsNullOrEmpty(ShellConfig.AppUrl))
+            var target = ConfiguredAppUrl();
+            if (string.IsNullOrEmpty(target))
             {
                 OpenUrl(LocalConsoleUrl());
                 return;
             }
-            if (ShellConfig.AppUrl.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            if (target.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
             {
-                OpenUrl(ShellConfig.AppUrl);
+                OpenUrl(target);
                 return;
             }
             try
             {
                 using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(4) })
                 {
-                    await http.GetAsync(ShellConfig.AppUrl);
+                    await http.GetAsync(target);
                 }
-                OpenUrl(ShellConfig.AppUrl);
+                OpenUrl(target);
             }
             catch
             {
@@ -633,14 +617,15 @@ namespace KitShell
             return uri.Host == "127.0.0.1" || uri.Host == "localhost" || uri.Host == "::1";
         }
 
-        // 外壳「内部」的地址：本机，或 shell.url 预设的那个站（含 file:// 单页）。
-        // 内部的留在窗口里；外部的交给系统浏览器。
+        // 外壳「内部」的地址：本机，或壳认下的那个站（运行时的 shell-url / 预设的
+        // shell.url，含 file:// 单页）。内部的留在窗口里；外部的交给系统浏览器。
         private static bool IsInternal(Uri uri)
         {
             if (IsLocal(uri)) return true;
             Uri preset;
-            if (string.IsNullOrEmpty(ShellConfig.AppUrl) ||
-                !Uri.TryCreate(ShellConfig.AppUrl, UriKind.Absolute, out preset))
+            var target = ConfiguredAppUrl();
+            if (string.IsNullOrEmpty(target) ||
+                !Uri.TryCreate(target, UriKind.Absolute, out preset))
             {
                 return false;
             }
@@ -677,17 +662,29 @@ namespace KitShell
 
             var core = _view.CoreWebView2;
 
-            // 顶部留白带的颜色跟着页面走（bandScript 报来；无边框才有这条带子）。
+            // 无边框：页铺满整窗，窗口按钮/顶部拖动区由注入脚本负责，结果经
+            // WebMessage 报回外壳。
             if (ShellConfig.Frameless)
             {
                 core.WebMessageReceived += (s, e) =>
                 {
                     string msg = null;
                     try { msg = e.TryGetWebMessageAsString(); } catch { }
-                    if (string.IsNullOrEmpty(msg) || !msg.StartsWith("bg:", StringComparison.Ordinal)) return;
-                    ApplyBandMessage(msg.Substring(3));
+                    if (string.IsNullOrEmpty(msg)) return;
+                    switch (msg)
+                    {
+                        case "drag": BeginWindowDrag(); break;
+                        case "dblclick": ToggleMaximize(); break;
+                        case "min": WindowState = FormWindowState.Minimized; break;
+                        case "max": ToggleMaximize(); break;
+                        case "close": Close(); break;
+                    }
                 };
-                try { await core.AddScriptToExecuteOnDocumentCreatedAsync(BandScript); } catch { }
+                try { await core.AddScriptToExecuteOnDocumentCreatedAsync(ButtonsScript); } catch { }
+                if (ShellConfig.DragHeight > 0)
+                {
+                    try { await core.AddScriptToExecuteOnDocumentCreatedAsync(DragScript); } catch { }
+                }
             }
 
             // window.open / target=_blank：本机页面开新窗口，外部链接交给默认浏览器。
@@ -717,6 +714,7 @@ namespace KitShell
             {
                 if (e.IsSuccess) { _retries = 0; }
                 else Retry();
+                UpdateWindowButtonsState();
             };
 
             if (string.IsNullOrEmpty(_initialUrl)) ResolveStartupUrl();

@@ -48,6 +48,13 @@ release_notes() {
   printf 'Install (Windows, PowerShell):\n'
   printf '  irm https://raw.githubusercontent.com/%s/main/install.ps1 | iex\n\n' "$RELEASE_REPO"
   printf 'Upgrade: %s upgrade — 或在控制台里一键升级。\n' "$APP_ID"
+  if [ -n "$(release_shell_asset_for darwin-universal)" ]; then
+    printf '\nDesktop shell only — 只装那个桌面小浏览器壳（不装前后端）：\n'
+    printf '  curl -fsSL https://raw.githubusercontent.com/%s/main/install-shell.sh | %s_SHELL_URL=https://… sh\n' \
+      "$RELEASE_REPO" "$(release_env_prefix)"
+    printf '  # Windows: $env:%s_SHELL_URL=''https://…''; irm https://raw.githubusercontent.com/%s/main/install-shell.ps1 | iex\n\n' \
+      "$(release_env_prefix)" "$RELEASE_REPO"
+  fi
   if hook_exists proj_release_notes_extra; then
     printf '\n'
     proj_release_notes_extra
@@ -65,6 +72,18 @@ release_asset_for() {
   return 0
 }
 
+# release_env_prefix — 项目的环境变量前缀（openartist → OPENARTIST）。
+release_env_prefix() {
+  printf '%s' "$APP_ID" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9_' '_'
+}
+
+# release_shell_asset_for <平台> — 「只装壳」那一份独立产物的名字。项目没实现
+# proj_shell_asset（或那个平台没有）就是空串，install-shell 里那条命令随之失效。
+release_shell_asset_for() {
+  hook_exists proj_shell_asset || return 0
+  proj_shell_asset "$1"
+}
+
 # release_render_installers — 把 kit 里的安装器模板按本项目配置渲染成
 # 自包含的 install.sh / install.ps1，写回项目根目录（发布后即最新文档）。
 release_render_installers() {
@@ -72,10 +91,9 @@ release_render_installers() {
   : >"$vars"
   add() { printf '%s=%s\n' "$1" "$2" >>"$vars"; }
 
-  ENV_PREFIX=$(printf '%s' "$APP_ID" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9_' '_')
   add APP_NAME "$APP_NAME"
   add APP_ID "$APP_ID"
-  add ENV "$ENV_PREFIX"
+  add ENV "$(release_env_prefix)"
   add BIN "${INSTALL_BIN_NAME:-$APP_ID}"
   add REPO "$RELEASE_REPO"
   add DEFAULT_PORT "$DEFAULT_PORT"
@@ -83,6 +101,8 @@ release_render_installers() {
   add ASSET_LINUX_AMD64 "$(release_asset_for linux-amd64)"
   add ASSET_LINUX_ARM64 "$(release_asset_for linux-arm64)"
   add ASSET_WINDOWS "$(release_asset_for windows-amd64)"
+  add ASSET_SHELL_DARWIN "$(release_shell_asset_for darwin-universal)"
+  add ASSET_SHELL_WINDOWS "$(release_shell_asset_for windows-amd64)"
   add EXTRA_DIR "${INSTALL_EXTRA_DIR:-}"
   add DESKTOP "${INSTALL_DESKTOP:-0}"
   add SHELL_DESC "${INSTALL_SHELL_DESC:-$APP_NAME 控制台}"
@@ -93,7 +113,10 @@ release_render_installers() {
   kit_render_template "$KIT_DIR/installers/install.sh" "$ROOT_DIR/install.sh" "$vars"
   chmod +x "$ROOT_DIR/install.sh"
   kit_render_template "$KIT_DIR/installers/install.ps1" "$ROOT_DIR/install.ps1" "$vars"
-  msg "installers rendered: $ROOT_DIR/install.sh · $ROOT_DIR/install.ps1"
+  kit_render_template "$KIT_DIR/installers/install-shell.sh" "$ROOT_DIR/install-shell.sh" "$vars"
+  chmod +x "$ROOT_DIR/install-shell.sh"
+  kit_render_template "$KIT_DIR/installers/install-shell.ps1" "$ROOT_DIR/install-shell.ps1" "$vars"
+  msg "installers rendered: $ROOT_DIR/install.sh · install.ps1 · install-shell.sh · install-shell.ps1"
 }
 
 # release_sync_installers — INSTALL_MIRROR 仓库 main 分支同步安装器/README。
@@ -103,6 +126,7 @@ release_sync_installers() {
   gh repo clone "$INSTALL_MIRROR" "$pub" -- --depth 1 >/dev/null 2>&1 \
     || die "cannot clone $INSTALL_MIRROR"
   cp "$ROOT_DIR/install.sh" "$ROOT_DIR/install.ps1" "$pub/"
+  cp "$ROOT_DIR/install-shell.sh" "$ROOT_DIR/install-shell.ps1" "$pub/"
   [ -f "$ROOT_DIR/README.md" ] && cp "$ROOT_DIR/README.md" "$pub/"
   (
     cd "$pub" || exit 1
@@ -115,6 +139,65 @@ release_sync_installers() {
       msg "installers pushed to $INSTALL_MIRROR"
     fi
   )
+}
+
+# release_check_drift — 和上一版比资产体积，明显缩水就拦下。
+#
+# 之前的校验（SHA256SUMS、staging 非空）都只看「这一版自己」，所以打包静默
+# 少内容时全能过：macOS 归档从 20 MB 掉到 2.6 MB、连续多个版本没人发现，就是
+# 这么漏的。跨版本比一次体积，任何原因造成的内容缺失都会当场现形。
+#
+# RELEASE_DRIFT_SKIP=1 跳过；RELEASE_DRIFT_PCT 改阈值（默认 40，整数百分比）。
+release_check_drift() {
+  [ "${RELEASE_DRIFT_SKIP:-0}" = 1 ] && return 0
+  dr_pct="${RELEASE_DRIFT_PCT:-40}"
+  case "$dr_pct" in ''|*[!0-9]*) dr_pct=40 ;; esac
+  [ "$dr_pct" -gt 0 ] || return 0
+  # 没有 gh / python3 / 还没有上一版（首次发布）时不拦，别把发布卡死。
+  command -v gh >/dev/null 2>&1 || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  dr_tmp="$(mktemp)"
+  if ! gh api "repos/$RELEASE_REPO/releases?per_page=1" >"$dr_tmp" 2>/dev/null; then
+    rm -f "$dr_tmp"
+    return 0
+  fi
+  dr_rc=0
+  DRIFT_PCT="$dr_pct" python3 - "$DIST" "$dr_tmp" <<'PY' || dr_rc=$?
+import json, os, sys
+
+pct = int(os.environ.get("DRIFT_PCT", "40"))
+dist, prev_path = sys.argv[1], sys.argv[2]
+try:
+    with open(prev_path, encoding="utf-8") as f:
+        releases = json.load(f)
+except Exception:
+    sys.exit(0)
+if not releases:
+    sys.exit(0)
+prev = releases[0]
+tag = prev.get("tag_name", "?")
+bad = []
+for a in prev.get("assets", []):
+    name, old = a.get("name"), a.get("size") or 0
+    if not name or old <= 0:
+        continue
+    path = os.path.join(dist, name)
+    if not os.path.isfile(path):
+        continue
+    new = os.path.getsize(path)
+    if new < old * (100 - pct) / 100:
+        bad.append((name, old, new))
+if not bad:
+    print("[release] 资产体积与上一版 %s 相符" % tag)
+    sys.exit(0)
+print("[release] 这些资产比上一版 %s 明显缩水（阈值 %d%%）：" % (tag, pct), file=sys.stderr)
+for name, old, new in bad:
+    print("  %s: %.1f MB -> %.1f MB" % (name, old / 1e6, new / 1e6), file=sys.stderr)
+print("[release] 大概率是打包少了内容；确认是有意为之就 RELEASE_DRIFT_SKIP=1 重跑。", file=sys.stderr)
+sys.exit(1)
+PY
+  rm -f "$dr_tmp"
+  [ "$dr_rc" = 0 ] || die "资产缩水（见上）；确认是有意为之就 RELEASE_DRIFT_SKIP=1 重跑"
 }
 
 release_main() {
@@ -167,13 +250,45 @@ release_main() {
     msg "staging $platform ..."
     proj_stage "$platform" "$d"
     [ -n "$(ls -A "$d" 2>/dev/null)" ] || die "proj_stage $platform 什么也没产出（$d）"
+
+    # 产物断言：proj_stage_expected 声明过的条目必须真在、真有内容，归档也只
+    # 用这份清单打，不再 glob。「stage 里是什么归档里就是什么」以前没人替它
+    # 把关——macOS 归档从 v1.5.22 起连续多个版本没有后端二进制（lipo 输出写
+    # 错路径被随后删掉），目录非空、SHA 校验全过，就这么发到了线上。
+    files=""
+    if hook_exists proj_stage_expected; then
+      files="$(proj_stage_expected "$platform")"
+      [ -n "$files" ] || die "proj_stage_expected $platform 返回为空：要么实现它，要么删掉这个钩子"
+      for rel in $files; do
+        [ -e "$d/$rel" ] || die "proj_stage $platform 少了 $rel（$d）"
+        # 目录只断言存在；普通文件还要非空（空文件 = 打包静默少内容）。
+        if [ -f "$d/$rel" ] && [ ! -s "$d/$rel" ]; then
+          die "proj_stage $platform 的 $rel 是空文件（$d）"
+        fi
+      done
+    fi
+    # 可选的冒烟：只在本机能跑的平台真跑一次产物（跨平台产物跑不了，靠上面
+    # 的清单断言兜着）。
+    if hook_exists proj_stage_check; then
+      proj_stage_check "$platform" "$d"
+    fi
+
     asset="$(proj_asset "$platform")"
     [ -n "$asset" ] || die "proj_asset $platform 返回为空"
+    names="${files:-*}"
     case "$asset" in
-      *.zip) (cd "$d" && zip -qr "$DIST/$asset" *) ;;
-      *)     (cd "$d" && tar -czf "$DIST/$asset" *) ;;
+      *.zip) (cd "$d" && zip -qr "$DIST/$asset" $names) ;;
+      *)     (cd "$d" && tar -czf "$DIST/$asset" $names) ;;
     esac
     ASSETS="$ASSETS $asset"
+    # 可选：从 staging 里再切出独立产物（「只装壳」的壳包等），名字由钩子回给
+    # 我们，好一起进 SHA256SUMS。
+    if hook_exists proj_stage_extras; then
+      extras="$(proj_stage_extras "$platform" "$d" "$DIST")"
+      if [ -n "$extras" ]; then
+        ASSETS="$ASSETS $extras"
+      fi
+    fi
   done
 
   printf '%s\n' "$VERSION" >"$DIST/version.txt"
@@ -202,6 +317,7 @@ release_main() {
   if gh release view "$TAG" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
     die "release $TAG already exists on $RELEASE_REPO; 换个版本号或先删掉它"
   fi
+  release_check_drift
   msg "publishing $TAG to $RELEASE_REPO"
   gh release create "$TAG" --repo "$RELEASE_REPO" \
     --title "$APP_NAME $VERSION" \

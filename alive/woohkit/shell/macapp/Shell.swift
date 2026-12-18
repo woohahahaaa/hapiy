@@ -2,22 +2,23 @@
 //
 // 用 WKWebView(系统自带 WebKit)而不是 Chrome:进程属于自己,程序坞/切换器
 // 里显示的就是本应用图标，窗口没有浏览器工具栏。端口每次启动时从用户目录
-// 下的 <PortRelPath> 读取，读不到退回 DefaultPort。
+// 下的 <PortRelPath> 读取，读不到退回 DefaultPort；要打开的地址则是隔壁的
+// <UrlRelPath>（「只装壳」的安装脚本写的，见 runtimeAppURL），它优先于构建时
+// 预设的 kAppUrl。
 //
 // 外观两个开关（kGlass / kFrameless，来自项目 alive/woohkit.json 的 shell 块）：
 //   - kGlass：整窗一块透明玻璃——NSVisualEffectView(.hudWindow, behindWindow)
 //     当底，WKWebView 透明叠在上面（做法照搬 Zen Browser 的 macOS 实现
 //     ZenWindowMaterialView）。页面自己用半透明背景（rgba/transparent）就能
 //     透出玻璃；页面不透明时玻璃只在标题栏/露出处显形。
-//   - kFrameless：隐藏标题栏只剩红绿灯。顶部留出 kDragHeight px 的空白带（来自
-//     woohkit.json 的 shell.dragHeight），页面从它下方开始；这条带子就是我们的
-//     「标题栏」（DragBandView），鼠标自己处理：按下按住挪 = 拖窗（performDrag），
-//     双击 = 系统设置里「双击标题栏」的动作（默认最大化/还原）；颜色跟着页面顶部
-//     实际显示的颜色走（左右两处，侧栏布局就是两段；bgScript 报给外壳，页面不用改）；
-//     页面全透明时它保持毛玻璃。fullSizeContentView 的隐形标题栏那 28px 实际拖不动
-//     （WKWebView 把鼠标事件全吃了），所以 kFrameless 时还会注入 drag script：
-//     顶部 40px 的非交互处按住挪 = 原生 performDrag 拖窗，双击 = 同一个双击动作
-//     （下文的 dragScript / DragBroker）。
+//   - kFrameless：隐藏标题栏只剩红绿灯。页面直接铺满整个窗口（没有顶部留白带，
+//     视觉上只有页面自己）；拖动靠注入的 dragScript：在窗口顶部 shell.dragHeight
+//     像素内，落在非交互、不可选文字处按住挪 = 原生 performDrag 拖窗，双击 =
+//     系统设置里「双击标题栏」的动作（默认最大化/还原）；按钮/链接/输入框、
+//     cursor 非默认处、可选中的文字都留给页面自己。dragHeight = 0 不启用拖动区。
+//     红绿灯是系统画的、浮在页面之上（占住的左上角点不到页面）。
+//     fullSizeContentView 的隐形标题栏那段本来拖不动（WKWebView 把鼠标事件全吃了），
+//     dragScript 顺带补上这一段。
 //
 // 本文件只写通用逻辑；应用名/端口/主题色/外观来自构建时生成的 Config.swift
 // （shell/macapp/build.sh），项目不要去改这里。
@@ -34,10 +35,10 @@ final class GlassWebView: WKWebView {
     }
 }
 
-/// 双击「标题栏」（顶部留白带）时执行的动作：跟随系统设置「双击窗口标题栏时」
+/// 双击「标题栏」（顶部拖动区）时执行的动作：跟随系统设置「双击窗口标题栏时」
 /// ——最大化（默认）/ 最小化 / 无动作。macOS 上「最大化」= performZoom
-/// （跟绿色按钮一样填满可视区、不进全屏）。页面顶部那 40px 的双击（dragScript）
-/// 也走这里，两处行为一致。
+/// （跟绿色按钮一样填满可视区、不进全屏）。页面顶部拖动区里的双击
+/// （dragScript）也走这里。
 func performTitlebarDoubleClick(on window: NSWindow?) {
     guard let window = window else { return }
     switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
@@ -45,95 +46,6 @@ func performTitlebarDoubleClick(on window: NSWindow?) {
     case "None":     break
     default:         window.performZoom(nil)
     }
-}
-
-/// DragBandView — 无边框时顶部那 kDragHeight px 的留白带（页面让开的一段）：
-/// 它就是我们替掉原生标题栏的那条「标题栏」，鼠标自己处理：按下按住挪 = 拖窗
-/// （performDrag），双击 = 系统设置里「双击标题栏」的动作（默认最大化/还原）。
-/// 之前靠 mouseDownCanMoveWindow 让 AppKit 拖窗，那种走法收不到双击 —— 带子上
-/// 双击一直没反应（页面里那 40px 的双击是 dragScript 另外管的，所以「别的地方行」）。
-/// 颜色是页面自己报的（bgScript → DragBroker → applyBandColor）：顶部左、右两处
-/// 实际显示的颜色（侧栏布局就是「左段侧栏色 + 右段内容色」，见 bandSplit），
-/// 半透明底色（玻璃）照原样带 alpha 叠在毛玻璃上；页面没底色就什么都不画，
-/// 让下面的毛玻璃透出来。
-final class DragBandView: NSView {
-    var bandColor: NSColor? {
-        didSet { needsDisplay = true }
-    }
-    /// 第二段（分界右侧）的颜色；和第一段相同就不需要它。
-    var bandColor2: NSColor? {
-        didSet { needsDisplay = true }
-    }
-    /// 分界位置（0-1 的宽度比例）；1 = 整条一个色。
-    var bandSplit: CGFloat = 1 {
-        didSet { needsDisplay = true }
-    }
-    // 自己处理鼠标（见类注释）：不再交给 AppKit 的窗口背景拖动，因为它不认双击。
-    override var mouseDownCanMoveWindow: Bool { false }
-    override var isOpaque: Bool {
-        (bandColor?.alphaComponent ?? 0) >= 1 && (bandColor2?.alphaComponent ?? 1) >= 1
-    }
-
-    /// 非激活时也接受第一下点击（跟真标题栏一样，不然要先点一下激活窗口）。
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-    // 上一次按下（时间 + 位置）：用来自己再判一次双击，见 mouseDown。
-    private var lastDownTime: TimeInterval = 0
-    private var lastDownPoint = NSPoint.zero
-
-    override func mouseDown(with event: NSEvent) {
-        let now = event.timestamp
-        let point = event.locationInWindow
-        // 双击 = 系统设置里「双击标题栏」的动作。优先信 AppKit 给的 clickCount；
-        // 但它只有在两次点击都按「窗口拖拽」以外的方式送来时才累加，而第一次按下
-        // 已经进了 performDrag，真实鼠标的双击有可能被算成两次单击 —— 所以再用
-        // 「时间 + 位置」自己判一次（系统双击间隔内、几乎同一处），保证双击一定生效。
-        var isDouble = event.clickCount == 2
-        if !isDouble, lastDownTime > 0,
-           now - lastDownTime < NSEvent.doubleClickInterval,
-           hypot(point.x - lastDownPoint.x, point.y - lastDownPoint.y) < 4 {
-            isDouble = true
-        }
-        lastDownTime = now
-        lastDownPoint = point
-        if isDouble {
-            shellDebug("band 双击（clickCount=\(event.clickCount)）→ 双击标题栏动作")
-            performTitlebarDoubleClick(on: window)
-            return
-        }
-        window?.performDrag(with: event)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let w = bounds.width, h = bounds.height
-        guard w > 0, h > 0 else { return }
-        var cut = w
-        if (bandColor2?.alphaComponent ?? 0) > 0 {
-            cut = max(0, min(1, bandSplit)) * w
-        }
-        if let color = bandColor, color.alphaComponent > 0, cut > 0 {
-            color.setFill()
-            NSRect(x: 0, y: 0, width: cut, height: h).fill()
-        }
-        if cut < w, let color = bandColor2, color.alphaComponent > 0 {
-            color.setFill()
-            NSRect(x: cut, y: 0, width: w - cut, height: h).fill()
-        }
-    }
-}
-
-/// 在容器顶部铺一条高 kDragHeight 的拖动挡带（webView 已经让开这一段）。
-func makeDragBand(in container: NSView) -> DragBandView {
-    let band = DragBandView(frame: .zero)
-    band.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(band)
-    NSLayoutConstraint.activate([
-        band.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-        band.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-        band.topAnchor.constraint(equalTo: container.topAnchor),
-        band.heightAnchor.constraint(equalToConstant: CGFloat(kDragHeight)),
-    ])
-    return band
 }
 
 /// shellDebug — WOOHKIT_SHELL_DEBUG=1 时打一行日志（排查壳行为用）。
@@ -156,170 +68,142 @@ func localConsoleURL() -> URL {
     return URL(string: "http://127.0.0.1:\(kDefaultPort)/")!
 }
 
+/// 壳要打开的地址里，运行时可写的那一份：<PortRelPath> 隔壁的 shell-url
+/// （「只装壳」的安装脚本写的，写的就是当时那一页的地址）。读到就用它，读不到
+/// 再去看构建时预设的 kAppUrl。
+func runtimeAppURL() -> URL? {
+    let file = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(kUrlRelPath)
+    guard let raw = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, let url = URL(string: text) else { return nil }
+    switch url.scheme {
+    case "file": return url
+    case "http", "https": return url.host != nil ? url : nil
+    default: return nil
+    }
+}
+
+/// 这个壳认作「自己的」那个站：运行时的 shell-url 优先，其次构建时预设的
+/// shell.url。本机服务不在其中（另有 isLocalURL）。
+func configuredAppURL() -> URL? {
+    runtimeAppURL() ?? (kAppUrl.isEmpty ? nil : URL(string: kAppUrl))
+}
+
 func isLocalURL(_ url: URL) -> Bool {
     guard let host = url.host else { return false }
     return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
-/// 外壳「内部」的地址：本机，或 shell.url 预设的那个站（含 file:// 单页）。
-/// 内部的留在窗口里；外部的交给系统浏览器。
+/// 外壳「内部」的地址：本机，或壳认下的那个站（运行时的 shell-url / 预设的
+/// shell.url，含 file:// 单页）。内部的留在窗口里；外部的交给系统浏览器。
 func isInternalURL(_ url: URL) -> Bool {
     if isLocalURL(url) { return true }
-    guard !kAppUrl.isEmpty, let preset = URL(string: kAppUrl) else { return false }
+    guard let preset = configuredAppURL() else { return false }
     if preset.scheme == "file" { return url.scheme == "file" }
     guard let host = url.host, let presetHost = preset.host else { return false }
     return url.scheme == preset.scheme && host == presetHost
 }
 
-// dragScript — 顶部拖动带：注入到每个页面，netscape 没有的东西：
-//   - 顶部 40px 内按下+挪 ≥4px 且目标不含交互元素 → 通知外壳 performDrag；
-//   - 挪了才算拖（只点一下不通知，页面自己的按钮/标签点击不受影响）；
-//   - 双击拖动带 = 最大化/还原（照原生标题栏的双击惯例）；
+// 顶部拖动区的高度（shell.dragHeight，默认 8；0 = 不启用）。页面从窗口最顶
+// 开始正常渲染，这条高度只决定注入的拖动区有多高，不占页面位置。
+let kDragZone = kDragHeight
+
+// dragScript — 顶部拖动区：注入到每个主页面，netscape 没有的东西：
+//   - 顶部 kDragZone 像素内按下+挪 ≥4px，且落点不是交互元素 / 可选文字 →
+//     通知外壳 performDrag；
+//   - 交互元素（按钮/链接/输入框/iframe/…、cursor 非默认、文字）留给页面；
+//   - 双击非交互处 = 最大化/还原（照原生标题栏的双击惯例）；
 //   - 页面不想要某处被拖：给元素加 class="no-drag"（或 data-no-drag）。
+//   - kDragZone = 0 时不注入（调用方判断）。
 let dragScript = """
 (function () {
+  if (window.top !== window) return;
   if (window.__dragHook) return; window.__dragHook = 1;
-  var BAND = 40, MOVE = 4;
-  var IGNORE = 'button,a,input,select,textarea,video,iframe,canvas,label,[role=button],'
-    + '[role=slider],[role=tab],[draggable=true],[contenteditable=true],[onclick],'
-    + '.no-drag,[data-no-drag]';
+  var BAND = \(kDragZone), MOVE = 4;
+  var IGNORE = 'button,a,input,select,textarea,option,summary,video,audio,iframe,canvas,'
+    + 'label,[role=button],[role=slider],[role=tab],[role=link],[role=textbox],'
+    + '[role=checkbox],[role=radio],[role=switch],[role=combobox],[role=menuitem],'
+    + '[draggable=true],[contenteditable],[onclick],.no-drag,[data-no-drag],'
+    + '#__woohkit_controls';
   var down = null;
   function webkit() { return window.webkit && window.webkit.messageHandlers.drag; }
   function say(kind) { var w = webkit(); if (w) w.postMessage({ kind: kind }); }
+  function cursorOf(el) {
+    while (el && el.nodeType === 1) {
+      var c = '';
+      try { c = getComputedStyle(el).cursor; } catch (e) {}
+      if (c && c !== 'auto' && c !== 'default' && c !== 'inherit') return c;
+      el = el.parentElement;
+    }
+    return '';
+  }
+  function onSelectableText(el, x, y) {
+    var r = null;
+    try {
+      if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+      else if (document.caretPositionFromPoint) {
+        var p = document.caretPositionFromPoint(x, y);
+        if (p) r = { startContainer: p.offsetNode, startOffset: p.offset };
+      }
+    } catch (e) { r = null; }
+    if (!r || !r.startContainer || r.startContainer.nodeType !== 3) return false;
+    var tn = r.startContainer, pe = tn.parentElement;
+    if (!pe || !tn.nodeValue) return false;
+    try {
+      var cs = getComputedStyle(pe);
+      if (cs.userSelect === 'none' || cs.webkitUserSelect === 'none') return false;
+    } catch (e) {}
+    // caretRangeFromPoint 在空白处也会返回最近的文字位置：只有紧邻光标的那个
+    // 字符矩形真的盖住落点，才算落在可选文字上。
+    for (var off = Math.max(0, r.startOffset - 1); off <= Math.min(tn.length - 1, r.startOffset); off++) {
+      if (off < 0 || off >= tn.length) continue;
+      if (/\\s/.test(tn.nodeValue.charAt(off))) continue;
+      var rg = document.createRange();
+      rg.setStart(tn, off); rg.setEnd(tn, off + 1);
+      var rc = rg.getBoundingClientRect();
+      if (rc.width > 0 && rc.height > 0 &&
+          x >= rc.left - 2 && x <= rc.right + 2 &&
+          y >= rc.top - 2 && y <= rc.bottom + 2) return true;
+    }
+    return false;
+  }
+  function blocked(el, x, y) {
+    if (!(el instanceof Element)) return true;
+    if (el.closest(IGNORE)) return true;
+    if (cursorOf(el)) return true;
+    if (onSelectableText(el, x, y)) return true;
+    return false;
+  }
   window.addEventListener('mousedown', function (e) {
     down = null;
     if (e.button !== 0) return;
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.clientY > BAND) return;
+    if (e.clientY >= BAND) return;
     var t = e.target;
-    if (!(t instanceof Element)) return;
-    if (t.closest(IGNORE)) return;
+    if (!(t instanceof Element) || blocked(t, e.clientX, e.clientY)) return;
     down = { x: e.clientX, y: e.clientY };
+    if (e.cancelable) e.preventDefault();
   }, true);
   window.addEventListener('mousemove', function (e) {
     if (!down || e.buttons === 0) return;
     var dx = e.clientX - down.x, dy = e.clientY - down.y;
     if (dx * dx + dy * dy < MOVE * MOVE) return;
     down = null;
+    if (e.cancelable) e.preventDefault();
     say('drag');
   }, true);
   window.addEventListener('mouseup', function () { down = null; }, true);
+  window.addEventListener('blur', function () { down = null; });
   window.addEventListener('dblclick', function (e) {
-    if (e.button !== 0 || e.clientY > BAND) return;
+    if (e.button !== 0 || e.clientY >= BAND) return;
     var t = e.target;
-    if (t instanceof Element && t.closest(IGNORE)) return;
+    if (!(t instanceof Element) || blocked(t, e.clientX, e.clientY)) return;
+    if (e.cancelable) e.preventDefault();
     say('dblclick');
   }, true);
 })();
 """
-
-// bgScript — 顶部留白带的颜色：读页面顶部实际显示的颜色报给外壳，让留白带跟页面
-// 同色——页面不用为它做任何事。报两段：顶部左边（elementFromPoint(1,1) 往上找
-// 到第一个有底色的元素）和顶部右边（(w-2,1) 同理），加一个分界 x（左侧元素的
-// 右边缘）——侧栏布局就是「左段侧栏色 + 右段内容色」，左右同色就整条一个色。
-// 颜色用 1x1 canvas 归一化：oklch/rgba/#hex 什么写法都能拿到准确的 sRGB 数字
-// （半透明的也照原样带 alpha，外壳叠在毛玻璃上就得到和页面一样的效果）。
-// 没底色就退回 html/body（再退「盖住大半个视口」的元素）；全透明报空 = 保持玻璃。
-// 主题切换（改 html/body 的 class/style/data-theme）会重报；2 秒兜底扫一次。
-let bgScript = """
-(function () {
-  if (window.__bgHook) return; window.__bgHook = 1;
-  var cv = document.createElement('canvas');
-  cv.width = cv.height = 1;
-  var cx = cv.getContext('2d');
-  function rgbaOf(color) {
-    if (!color || color === 'transparent') return null;
-    cx.clearRect(0, 0, 1, 1);
-    cx.fillStyle = '#00000000';
-    cx.fillStyle = color;               // 非法颜色会被忽略，画出来仍是全透明
-    cx.fillRect(0, 0, 1, 1);
-    var d = cx.getImageData(0, 0, 1, 1).data;
-    if (d[3] === 0) return null;
-    return { r: d[0], g: d[1], b: d[2], a: Math.round(d[3] / 2.55) / 100 };
-  }
-  function sameColor(a, b) {
-    if (!a || !b) return a === b;
-    return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
-  }
-  function ownBg(el) {
-    return (el && el.nodeType === 1) ? rgbaOf(getComputedStyle(el).backgroundColor) : null;
-  }
-  function effectiveBg(el) {             // 往上找第一个有底色的：就是那儿实际显示的颜色
-    while (el && el.nodeType === 1) {
-      var c = ownBg(el);
-      if (c) return c;
-      el = el.parentElement;
-    }
-    return null;
-  }
-  function backdrop() {
-    var area = window.innerWidth * window.innerHeight;
-    var queue = [document.body || document.documentElement], n = 0;
-    while (queue.length && n++ < 400) {
-      var el = queue.shift();
-      if (!(el && el.nodeType === 1)) continue;
-      var c = rgbaOf(getComputedStyle(el).backgroundColor);
-      if (c) {
-        var r = el.getBoundingClientRect();
-        if (r.width * r.height >= area * 0.6) return c;
-      }
-      for (var i = 0; i < el.children.length; i++) queue.push(el.children[i]);
-    }
-    return null;
-  }
-  function pageBg() {
-    return rgbaOf(getComputedStyle(document.body).backgroundColor)
-        || rgbaOf(getComputedStyle(document.documentElement).backgroundColor)
-        || backdrop();
-  }
-  function pick() {
-    var w = window.innerWidth, base = pageBg();
-    var lEl = w > 2 ? document.elementFromPoint(1, 1) : null;
-    var rEl = w > 3 ? document.elementFromPoint(w - 2, 1) : null;
-    var left = effectiveBg(lEl) || base;
-    var right = effectiveBg(rEl) || left;
-    var split = 1;                      // 1 = 整条一个色
-    if (!sameColor(left, right) && lEl && lEl !== rEl) {
-      var rr = lEl.getBoundingClientRect().right / w;
-      split = Math.max(0.02, Math.min(1, rr));
-    }
-    return { left: left, right: right, split: split };
-  }
-  var last = null;
-  function trySay() {
-    try {
-      if (!document.body) return;
-      var w = window.webkit && window.webkit.messageHandlers.drag;
-      if (!w) return;
-      var p = pick();
-      var L = p.left, R = p.right || p.left;
-      var key = L ? [L.r, L.g, L.b, L.a, R.r, R.g, R.b, R.a, p.split].join(',') : 'none';
-      if (key === last) return;
-      last = key;
-      if (L) {
-        w.postMessage({ kind: 'bg', r: L.r, g: L.g, b: L.b, a: L.a,
-                        r2: R.r, g2: R.g, b2: R.b, a2: R.a, x: p.split });
-      } else {
-        w.postMessage({ kind: 'bg' });
-      }
-    } catch (e) { }
-  }
-  trySay();
-  document.addEventListener('DOMContentLoaded', trySay);
-  window.addEventListener('load', trySay);
-  try {
-    var obs = new MutationObserver(trySay);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
-    document.addEventListener('DOMContentLoaded', function () {
-      if (document.body) {
-        obs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
-      }
-    });
-  } catch (e) { }
-  setInterval(trySay, 2000);
-})();
-"""
-
 
 /// DragBroker — dragScript 消息中转：userContentController 强持有 broker，
 /// broker 弱持有窗口控制器（双向都不兜死）。WKScriptMessageHandler 要求 @objc。
@@ -340,8 +224,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
     let webView: WKWebView
     private var retries = 0
     private var currentURL: URL = localConsoleURL()
-    /// 顶部拖动挡带（无边框 + kDragHeight>0 才有）：颜色由页面报来（applyBandColor）。
-    private var dragBand: DragBandView?
 
     init(initialURL: URL? = nil) {
         let config = WKWebViewConfiguration()
@@ -349,15 +231,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
         // broker 现在建（init 里局部量，userContentController 强持有它），target
         // 等 super.init 之后再补（Swift 不让 super.init 前碰 self）。
         let broker = DragBroker()
-        if kFrameless {
+        if kFrameless && kDragHeight > 0 {
             config.userContentController.add(broker, name: "drag")
             config.userContentController.addUserScript(
                 WKUserScript(source: dragScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            if kDragHeight > 0 {
-                // 留白带的颜色跟着页面 html/body 的底色走（见 bgScript）。
-                config.userContentController.addUserScript(
-                    WKUserScript(source: bgScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            }
         }
         let wv: WKWebView
         if kGlass {
@@ -411,9 +288,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
             effect.state = .followsWindowActiveState     // 非激活时跟随系统变暗
             effect.autoresizingMask = [.width, .height]
 
-            // 无边框：页面从顶部 kDragHeight px 的空白带下面开始（那带是玻璃 +
-            // 拖窗口区）；原生标题栏：页面让开标题栏（safe area 就是标题栏高度），
-            // 玻璃仍铺到标题栏底下。
+            // 无边框：页面铺满整窗、顶到窗口最上沿（没有单独的留白带，视觉上
+            // 处处都是页面自己；拖动归 dragScript）；原生标题栏：页面让开标题栏
+            // （safe area 就是标题栏高度），玻璃仍铺到标题栏底下。
             wv.translatesAutoresizingMaskIntoConstraints = false
             effect.addSubview(wv)
             var constraints = [
@@ -422,17 +299,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
                 wv.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
             ]
             if kFrameless {
-                constraints.append(wv.topAnchor.constraint(equalTo: effect.topAnchor,
-                                                           constant: CGFloat(kDragHeight)))
+                constraints.append(wv.topAnchor.constraint(equalTo: effect.topAnchor))
             } else {
                 constraints.append(wv.topAnchor.constraint(equalTo: effect.safeAreaLayoutGuide.topAnchor))
             }
             NSLayoutConstraint.activate(constraints)
             win.contentView = effect
-            if kFrameless && kDragHeight > 0 { dragBand = makeDragBand(in: effect) }
         } else {
-            // 不透明：一个主题色容器当底，加载瞬间不闪灰/白。无边框时页面从顶部
-            // kDragHeight px 的空白带下面开始（那带是主题色 + 拖窗口区）。
+            // 不透明：一个主题色容器当底，加载瞬间不闪灰/白。无边框时页面同样
+            // 铺满整窗（没有留白带，拖动归 dragScript）。
             win.backgroundColor = theme
             win.titlebarAppearsTransparent = true
             let container = NSView(frame: NSRect(origin: .zero, size: wv.frame.size))
@@ -441,20 +316,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
             container.layer?.backgroundColor = theme.cgColor
             wv.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(wv)
-            var constraints = [
+            let constraints = [
                 wv.leadingAnchor.constraint(equalTo: container.leadingAnchor),
                 wv.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                wv.topAnchor.constraint(equalTo: container.topAnchor),
                 wv.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             ]
-            if kFrameless {
-                constraints.append(wv.topAnchor.constraint(equalTo: container.topAnchor,
-                                                           constant: CGFloat(kDragHeight)))
-            } else {
-                constraints.append(wv.topAnchor.constraint(equalTo: container.topAnchor))
-            }
             NSLayoutConstraint.activate(constraints)
             win.contentView = container
-            if kFrameless && kDragHeight > 0 { dragBand = makeDragBand(in: container) }
         }
 
         win.isReleasedWhenClosed = false
@@ -480,11 +349,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
         webView.load(URLRequest(url: url))
     }
 
-    /// 开机决定打开哪个地址：shell.url 预设先探一次（4 秒），通就用它，
-    /// 不通退回本机服务。**不能**在窗口里来回切：WKWebView 在 SSL 失败之后
-    /// 再 load 会卡住（实测回调都不再触发），所以这件事只在启动时做一次。
+    /// 开机决定打开哪个地址：运行时的 shell-url / 预设的 shell.url 先探一次
+    /// （4 秒），通就用它，不通退回本机服务。**不能**在窗口里来回切：WKWebView
+    /// 在 SSL 失败之后再 load 会卡住（实测回调都不再触发），所以这件事只在启动
+    /// 时做一次。
     private func resolveStartupURL() {
-        guard !kAppUrl.isEmpty, let preset = URL(string: kAppUrl) else {
+        guard let preset = configuredAppURL() else {
             load(localConsoleURL())
             return
         }
@@ -512,7 +382,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
         controllers.removeAll { $0 === self }
     }
 
-    // MARK: 拖动带消息（dragScript 注入，见文件头；DragBroker 中转）
+    // MARK: 拖动消息（dragScript 注入，见文件头；DragBroker 中转）
 
     func didReceiveDragMessage(_ message: WKScriptMessage) {
         let body = message.body as? NSDictionary
@@ -520,48 +390,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WKUIDele
         switch kind {
         case "drag", "dblclick":
             handleDragMessage(kind)
-        case "bg":
-            applyBandColor(body)
         default:
             break
         }
     }
 
-    /// 页面报来的顶部底色 → 顶部留白带（跟页面同色；全透明就回到玻璃）。
-    /// 消息形如 {kind:'bg', r,g,b,a, r2,g2,b2,a2, x}：第一段/第二段颜色 + 分界。
-    private func applyBandColor(_ body: NSDictionary?) {
-        guard let band = dragBand else { return }
-        func component(_ key: String) -> CGFloat {
-            CGFloat((body?[key] as? NSNumber)?.doubleValue ?? 0) / 255.0
-        }
-        func alpha(_ key: String) -> CGFloat {
-            CGFloat((body?[key] as? NSNumber)?.doubleValue ?? 0)
-        }
-        let a1 = alpha("a"), a2 = alpha("a2")
-        guard a1 > 0 else {
-            band.bandColor = nil
-            band.bandColor2 = nil
-            band.bandSplit = 1
-            shellDebug("drag band color: none（保持玻璃/主题色）")
-            return
-        }
-        band.bandColor = NSColor(srgbRed: component("r"), green: component("g"),
-                                 blue: component("b"), alpha: a1)
-        band.bandColor2 = a2 > 0
-            ? NSColor(srgbRed: component("r2"), green: component("g2"), blue: component("b2"), alpha: a2)
-            : nil
-        band.bandSplit = CGFloat((body?["x"] as? NSNumber)?.doubleValue ?? 1)
-        shellDebug(String(format: "drag band color: rgba(%d, %d, %d, %.2f) | rgba(%d, %d, %d, %.2f) split %.3f",
-                          Int(component("r") * 255 + 0.5), Int(component("g") * 255 + 0.5),
-                          Int(component("b") * 255 + 0.5), a1,
-                          Int(component("r2") * 255 + 0.5), Int(component("g2") * 255 + 0.5),
-                          Int(component("b2") * 255 + 0.5), a2, band.bandSplit))
-    }
-
     private func handleDragMessage(_ kind: String) {
         guard let win = window else { return }
         if kind == "dblclick" {
-            // 页面顶部那 40px 的双击：跟顶部留白带同一套动作（performTitlebarDoubleClick）。
+            // 页面顶部拖动区里的双击：跟随系统「双击标题栏」设置。
             performTitlebarDoubleClick(on: win)
             return
         }

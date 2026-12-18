@@ -388,9 +388,9 @@ export type AgentSendSinks = {
   readonly onStep?: (step: ChatStep) => void
 }
 
-// Empty-state prompts: the four intro questions answer "what is this, how do
-// I start, how does it compare, how do I hook up my models".
-const suggestions: readonly string[] = ['intro1', 'intro2', 'intro3', 'intro4']
+// Empty-state prompts: the three intro questions answer "what is this, how
+// does it compare, and how does it differ from connecting an agent directly".
+const suggestions: readonly string[] = ['intro1', 'intro2', 'intro3']
 
 // AgentThread is the ChatGPT-style transcript + composer, built on
 // assistant-ui primitives. The backend stays the source of truth: history is
