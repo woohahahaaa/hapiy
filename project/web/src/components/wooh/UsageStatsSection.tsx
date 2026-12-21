@@ -21,31 +21,109 @@ import { dashboardApi, type LogStats, type DateRange } from '@/lib/dashboard-api
 
 // 缓存命中率展示：不足 100% 的绝不进位成 100.0%，只有完全相等才显示 100.0%。
 function cacheHitRateText(rate: number): string {
-  if (rate >= 1) return '100.0%'
-  return `${Math.min(rate * 100, 99.9).toFixed(1)}%`
+  if (rate >= 1) return '100.0'
+  return Math.min(rate * 100, 99.9).toFixed(1)
 }
 
-function formatLatency(ms: number): string {
-  if (ms >= 1000) return `${(ms / 1000).toFixed(1)}s`
-  return `${ms}ms`
+// 数值与单位拆开渲染：单位字号为数值的 2/3（text-2xl 24px → text-base 16px）。
+type MetricParts = { value: string; unit: string }
+
+function formatLatency(ms: number): MetricParts {
+  if (ms >= 1000) return { value: (ms / 1000).toFixed(1), unit: 's' }
+  return { value: String(ms), unit: 'ms' }
+}
+
+// 紧凑格式（「1.3亿」「1.3M」）拆成数字和单位。
+function splitCompact(text: string): MetricParts {
+  const m = /^([\d.,]+)\s*(.*)$/.exec(text)
+  return m ? { value: m[1], unit: m[2] } : { value: text, unit: '' }
 }
 
 type MetricCardProps = {
   icon: React.ReactNode
   label: string
   value: string
+  unit?: string
   sub?: string
   className?: string
 }
 
-function MetricCard({ icon, label, value, sub, className }: MetricCardProps) {
+function MetricCard({ icon, label, value, unit, sub, className }: MetricCardProps) {
+  // 数值一行放不下时（如「45902.4 tokens/s」），让卡片横向占两格，
+  // 避免数字被折成好几行、把同一行的卡片都撑高。
+  const cardRef = useRef<HTMLDivElement>(null)
+  const valueBoxRef = useRef<HTMLDivElement>(null)
+  const probeRef = useRef<HTMLSpanElement>(null)
+  const [wide, setWide] = useState(false)
+
+  useEffect(() => {
+    const card = cardRef.current
+    const box = valueBoxRef.current
+    const probe = probeRef.current
+    if (!card || !box || !probe) return
+    const measure = () => {
+      const grid = card.parentElement
+      if (!grid) return
+      const style = getComputedStyle(grid)
+      const gap = parseFloat(style.columnGap) || 0
+      const track = parseFloat(style.gridTemplateColumns) || 0
+      // 始终换算回「单格」时数值区的可用宽度，占两格时减掉多出的一格加间距，
+      // 这样放大/缩小窗口都能稳定判断，不会来回切换。
+      const available = box.getBoundingClientRect().width - (wide ? track + gap : 0)
+      const needed = probe.getBoundingClientRect().width
+      setWide(needed > available + 0.01)
+    }
+    let raf = 0
+    const schedule = () => {
+      if (raf !== 0) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        if (!cancelled) measure()
+      })
+    }
+    let cancelled = false
+    const refont = () => {
+      schedule()
+    }
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+    void fonts?.ready.then(refont)
+    fonts?.addEventListener?.('loadingdone', refont)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null
+    ro?.observe(card)
+    ro?.observe(probe)
+    measure()
+    return () => {
+      cancelled = true
+      if (raf !== 0) cancelAnimationFrame(raf)
+      ro?.disconnect()
+      fonts?.removeEventListener?.('loadingdone', refont)
+    }
+  }, [value, unit, wide])
+
+  const valueNode = (
+    <>
+      {value}
+      {unit && value !== '-' && (
+        <span className="ml-0.5 whitespace-nowrap text-base">{unit}</span>
+      )}
+    </>
+  )
+
   return (
-    <Card size="sm" className={cn('min-w-0', className)}>
-      <CardContent>
+    <Card ref={cardRef} size="sm" className={cn('min-w-0', wide && 'col-span-2', className)}>
+      <CardContent className="relative">
+        {/* 不可见的单行副本：只用来量数值需要的宽度，不参与布局。 */}
+        <span
+          ref={probeRef}
+          aria-hidden
+          className="pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap text-2xl font-bold tabular-nums"
+        >
+          {valueNode}
+        </span>
         <div className="flex items-start justify-between">
-          <div className="min-w-0 flex-1">
+          <div ref={valueBoxRef} className="min-w-0 flex-1">
             <p className="text-xs text-muted-foreground truncate">{label}</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums break-words">{value}</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums break-words">{valueNode}</p>
             {sub && <p className="mt-0.5 text-xs text-muted-foreground truncate">{sub}</p>}
           </div>
           <div className="ml-2 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
@@ -117,7 +195,7 @@ export function UsageStatsSection() {
   // 单独有一张卡片，不该拉低成功率。
   const settled = stats ? stats.successCount + stats.failedCount : 0
   const successRate = stats && settled > 0
-    ? `${((stats.successCount / settled) * 100).toFixed(1)}%`
+    ? ((stats.successCount / settled) * 100).toFixed(1)
     : '-'
 
   const totalCost = stats?.totalCost ?? 0
@@ -125,6 +203,13 @@ export function UsageStatsSection() {
   const cacheHitRate = stats?.cacheHitRate ?? 0
   // 总 Token（缓存命中去重）：把缓存命中部分从总量里去掉，只统计真正消耗的 Token。
   const dedupedTokens = stats ? Math.max(0, stats.totalTokens - stats.cacheHitTokens) : 0
+  const totalTokensParts = stats
+    ? splitCompact(formatCompactNumber(stats.totalTokens, locale))
+    : { value: '-', unit: '' }
+  const dedupedTokensParts = stats
+    ? splitCompact(formatCompactNumber(dedupedTokens, locale))
+    : { value: '-', unit: '' }
+  const latencyParts = stats ? formatLatency(stats.averageLatency) : { value: '-', unit: '' }
   const cacheActivity = stats && (stats.successCount > 0 || stats.totalRequests > 0)
 
   const handleClearUsage = useCallback(async () => {
@@ -204,31 +289,37 @@ export function UsageStatsSection() {
               icon={<AppIcon name="dns" />}
               label={t('monitor.metrics.successRate')}
               value={successRate}
+              unit="%"
             />
             <MetricCard
               icon={<AppIcon name="chat" />}
               label={t('monitor.metrics.totalTokens')}
-              value={formatCompactNumber(stats.totalTokens, locale)}
+              value={totalTokensParts.value}
+              unit={totalTokensParts.unit}
             />
             <MetricCard
               icon={<AppIcon name="layers" />}
               label={t('monitor.metrics.totalTokensDedup')}
-              value={formatCompactNumber(dedupedTokens, locale)}
+              value={dedupedTokensParts.value}
+              unit={dedupedTokensParts.unit}
             />
             <MetricCard
               icon={<AppIcon name="refresh" />}
               label={t('monitor.metrics.cacheHitRate')}
               value={cacheActivity && cacheHitRate > 0 ? cacheHitRateText(cacheHitRate) : '-'}
+              unit="%"
             />
             <MetricCard
               icon={<AppIcon name="bolt" />}
               label={t('monitor.metrics.throughput')}
-              value={throughput > 0 ? `${throughput.toFixed(2)} tokens/s` : '-'}
+              value={throughput > 0 ? throughput.toFixed(2) : '-'}
+              unit="tokens/s"
             />
             <MetricCard
               icon={<AppIcon name="schedule" />}
               label={t('monitor.metrics.averageLatency')}
-              value={formatLatency(stats.averageLatency)}
+              value={latencyParts.value}
+              unit={latencyParts.unit}
             />
             <MetricCard
               icon={<AppIcon name="sell" />}

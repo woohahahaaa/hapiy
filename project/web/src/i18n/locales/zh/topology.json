@@ -17,8 +17,8 @@
   "toast": {
     "saveRetry": "转发规则保存失败，稍后自动重试",
     "layoutSaveFailed": "布局保存失败",
-    "topologyChangedElsewhere": "转发规则已在其他页面被修改，请刷新以加载最新数据",
-    "layoutChangedElsewhere": "布局已在其他页面被修改，请刷新以加载最新布局",
+    "topologyChangedElsewhere": "转发规则已在其他页面被修改，请刷新页面以加载最新数据",
+    "layoutChangedElsewhere": "布局已在其他页面被修改，请刷新页面以加载最新布局",
     "layoutLoadFailed": "布局加载失败，使用默认位置",
     "nothingToCopy": "没有可复制的选中节点",
     "duplicateProvider": "同一个供应商（{{name}}）不能在多个激活工作流中被启用",

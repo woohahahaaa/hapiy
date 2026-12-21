@@ -3,8 +3,8 @@
     "title": "Memory guard tripped",
     "reasonMemory": "Memory used by forwarding exceeded the threshold ({{percent}}% / {{threshold}}%), so new relay requests are being refused.",
     "reasonActive": "Concurrent requests exceeded the limit ({{active}} / {{max}}), so new relay requests are being refused.",
-    "hint": "Sign-in and the dashboard keep working; restarting the service clears it right away.",
-    "restart": "Restart service",
+    "hint": "Sign-in and the dashboard keep working; restarting the backend service clears it right away.",
+    "restart": "Restart backend service",
     "restarting": "Restarting…"
   },
   "settings": {
@@ -16,7 +16,7 @@
     "thresholdHint": "A percentage of physical memory. Empty or invalid values fall back to the default 90%.",
     "current": "Currently {{percent}}% ({{heap}} / {{total}})",
     "limit": "Runtime limit {{limit}}",
-    "restart": "Restart service",
+    "restart": "Restart backend service",
     "restartHint": "A restart only clears memory; settings and logs are kept.",
     "saved": "Saved",
     "saveFailed": "Save failed"

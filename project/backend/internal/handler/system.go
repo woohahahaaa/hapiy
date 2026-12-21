@@ -38,7 +38,7 @@ func SystemRestartHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"data": gin.H{
 			"ok":      true,
-			"message": "重启中，约 2 秒后恢复",
+			"message": "后端服务重启中，约 2 秒后恢复",
 		}})
 		go func() {
 			time.Sleep(300 * time.Millisecond)

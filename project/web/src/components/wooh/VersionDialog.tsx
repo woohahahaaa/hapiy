@@ -12,6 +12,12 @@ function fmtMB(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+// fmtMBVal is the bare number, so a size pair reads "12.3/45.6 MB" with the
+// unit printed once instead of on both halves.
+function fmtMBVal(bytes: number): string {
+  return (bytes / (1024 * 1024)).toFixed(1)
+}
+
 // UpgradePhase is what the progress line tells the user: a download with a
 // percentage, the silent verify/swap step after it, or the backend restart that
 // briefly takes the API away.
@@ -186,22 +192,31 @@ export function VersionDialog({
     showNotice(t('update.timeout'), 'error')
   }
 
-  const progressText = (() => {
-    if (!upgrading) return ''
+  // progressLine splits the label from the moving numbers: the numbers change on
+  // every poll, and giving them their own row keeps the label from reflowing as
+  // the text grows and shrinks.
+  const progressLine = (() => {
+    if (!upgrading) return null
     const target = status?.latest ?? ''
-    if (phase === 'restarting') return t('update.restarting', { version: target })
-    if (phase === 'installing') return t('update.installing', { version: target })
-    if (!progress || progress.done <= 0) return t('update.prepare', { version: target })
-    const pct =
-      progress.total > 0
-        ? ` · ${Math.min(100, Math.floor((progress.done / progress.total) * 100))}%`
-        : ''
-    const size =
-      progress.total > 0
-        ? `（${fmtMB(progress.done)}/${fmtMB(progress.total)}）`
-        : `（${fmtMB(progress.done)}）`
-    const speed = speedBps > 0 ? ` · ${fmtMB(speedBps)}/s` : ''
-    return `${t('update.downloading', { version: target })}${pct}${size}${speed}`
+    if (phase === 'restarting') {
+      return { label: t('update.restarting', { version: target }), meta: '' }
+    }
+    if (phase === 'installing') {
+      return { label: t('update.installing', { version: target }), meta: '' }
+    }
+    if (!progress || progress.done <= 0) {
+      return { label: t('update.prepare', { version: target }), meta: '' }
+    }
+    const parts: string[] = []
+    if (progress.total > 0) {
+      const pct = Math.min(100, Math.floor((progress.done / progress.total) * 100))
+      parts.push(`${pct}%`)
+      parts.push(`${fmtMBVal(progress.done)}/${fmtMBVal(progress.total)} MB`)
+    } else {
+      parts.push(fmtMB(progress.done))
+    }
+    if (speedBps > 0) parts.push(`${fmtMB(speedBps)}/s`)
+    return { label: t('update.downloading', { version: target }), meta: parts.join(' · ') }
   })()
 
   return (
@@ -235,14 +250,21 @@ export function VersionDialog({
                 </Button>
               </div>
             )}
-            {upgrading && (
+            {upgrading && progressLine && (
               <div className="flex items-start gap-2">
                 <AppIcon
                   name="progress_activity"
                   size={14}
                   className="mt-0.5 shrink-0 animate-spin text-muted-foreground"
                 />
-                <p className="text-xs text-muted-foreground">{progressText}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted-foreground">{progressLine.label}</p>
+                  {progressLine.meta && (
+                    <p className="mt-0.5 text-xs text-muted-foreground/80 tabular-nums">
+                      {progressLine.meta}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
             {notice && (
@@ -259,7 +281,7 @@ export function VersionDialog({
           <DialogHeader>
             <DialogTitle>{t('update.upgradeTitle')}</DialogTitle>
           </DialogHeader>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs leading-relaxed text-muted-foreground">
             {t('update.upgradeConfirm', { from: current, to: status?.latest ?? '' })}
           </p>
           <DialogFooter showCloseButton={false}>

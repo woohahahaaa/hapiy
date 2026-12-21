@@ -269,7 +269,7 @@ Authorization: Bearer hk-xxxxxxxx
 
 ### 反代域名
 
-配置允许通过 Vite 开发服务器访问 hapiy 的域名（例如 `hapiy.example.com`）。添加后这些域名即可访问开发服务器；修改后需要重启 Vite 服务才生效。
+配置允许访问 hapiy 的反代域名（例如 `hapiy.example.com`）。添加后这些域名即可访问 hapiy；修改后需要重启后端服务才生效。
 
 ### 高级查询
 

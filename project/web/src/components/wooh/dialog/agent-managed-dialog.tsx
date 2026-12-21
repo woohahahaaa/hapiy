@@ -78,6 +78,8 @@ export function ManagedProviderDialog({
   const [options, setOptions] = useState<readonly ManagedProviderOption[]>([])
   const [endpointRules, setEndpointRules] = useState<EndpointRuleMap>({})
   const [snapshot, setSnapshot] = useState<readonly ModelsDevModel[] | null>(null)
+  // models.dev 拉取失败：和「加载中」区分开，避免把已存的参考供应商误标成已失效。
+  const [snapshotFailed, setSnapshotFailed] = useState(false)
   const [tokens, setTokens] = useState<readonly Token[]>([])
   const [loading, setLoading] = useState(false)
   const [name, setName] = useState('')
@@ -117,11 +119,14 @@ export function ManagedProviderDialog({
     setApiKey('')
     setBaseUrl('')
     setEndpointRules({})
+    setSnapshot(null)
+    setSnapshotFailed(false)
     Promise.all([
       dashboardApi.listManagedProviderOptions(record.id),
-      // models.dev 只影响「参考供应商」候选；拉不到时按空快照继续，
-      // 不能让整个托管供应商弹窗因此打不开。
-      loadModelsDevModels().catch(() => [] as readonly ModelsDevModel[]),
+      // models.dev 只影响「参考供应商」候选；拉不到时按失败态继续（snapshot 保持
+      // null），不能让整个托管供应商弹窗因此打不开，也不能当成空快照把已存值
+      // 全标成「已失效」。
+      loadModelsDevModels().catch(() => null),
       dashboardApi.listTokens({ limit: 1000, offset: 0 }).catch(() => ({ tokens: [] as readonly Token[], total: 0 })),
       dashboardApi.getSettings().catch(() => [] as ReadonlyArray<{ key: string; value: string }>),
     ])
@@ -129,6 +134,7 @@ export function ManagedProviderDialog({
         setOptions(options)
         setEndpointRules(rulesFromBackend)
         setSnapshot(models)
+        setSnapshotFailed(models === null)
         setTokens(tokensRes.tokens)
         // 系统 BaseURL：优先取后端暴露的 system_base_url —— 与生成 JSON 用的是
         // 同一个值（systemBaseURLPrefix），隧道/反代改掉请求 Host 也不偏差；
@@ -329,26 +335,29 @@ export function ManagedProviderDialog({
   // 一键设置参考供应商：统一按当前供应商 → 官方（lab）→ 已保存 → 候选
   // 的顺序选择；候选本身按官方优先、再按 provider 名称字母序。
   const applyOfficialToAll = () => {
-    if (snapshot === null) return
-    setSourceByEndpoint((prev) => {
-      const next = { ...prev }
-      let changed = false
-      for (const g of groups) {
-        const cur: Record<string, string> = {}
-        for (const m of g.modelNames) {
-          const picked = resolveModelsDevReference(snapshot, m, {
-            ownProviderNames: g.providerNames,
-            storedSupplier: prev[endpointOf(g)]?.[m],
-          })
-          if (!picked) continue
-          cur[m] = picked.supplier
-          if ((prev[endpointOf(g)] ?? {})[m] !== cur[m]) changed = true
-        }
-        next[endpointOf(g)] = cur
+    if (snapshot === null) {
+      toast(t('toast.modelsDevUnavailable'))
+      return
+    }
+    const next = { ...sourceByEndpoint }
+    let changed = false
+    let pickedAny = false
+    for (const g of groups) {
+      const cur: Record<string, string> = {}
+      for (const m of g.modelNames) {
+        const picked = resolveModelsDevReference(snapshot, m, {
+          ownProviderNames: g.providerNames,
+          storedSupplier: sourceByEndpoint[endpointOf(g)]?.[m],
+        })
+        if (!picked) continue
+        cur[m] = picked.supplier
+        pickedAny = true
+        if ((sourceByEndpoint[endpointOf(g)] ?? {})[m] !== cur[m]) changed = true
       }
-      return changed ? next : prev
-    })
-    toast(t('toast.officialAll'))
+      next[endpointOf(g)] = cur
+    }
+    if (changed) setSourceByEndpoint(next)
+    toast(pickedAny ? t('toast.officialAll') : t('toast.noReferenceCandidates'))
   }
 
   const toggleProvider = (id: string) => {
@@ -787,7 +796,7 @@ export function ManagedProviderDialog({
                                             disabled={snapshot === null}
                                           >
                                             <SelectTrigger className="h-7 w-full text-xs">
-                                              <SelectValue placeholder={snapshot === null ? t('common:state.loading') : t('managedDialog.referencePlaceholder')} />
+                                              <SelectValue placeholder={snapshot === null ? (snapshotFailed ? t('managedDialog.modelsDevUnavailable') : t('common:state.loading')) : t('managedDialog.referencePlaceholder')} />
                                             </SelectTrigger>
                                             <SelectContent>
                                               {snapshot !== null && (

@@ -240,8 +240,8 @@
   },
   "reverseProxy": {
     "title": "反代域名",
-    "pageDescription": "配置允许通过Vite开发服务器访问的反代域名。",
-    "description": "添加后允许通过这些域名访问开发服务器。修改后请重启Vite服务。",
+    "pageDescription": "配置允许访问 hapiy 的反代域名。",
+    "description": "添加后允许这些域名访问 hapiy。修改后请重启后端服务。",
     "inputLabel": "反代域名",
     "placeholder": "例如hapiy.example.com",
     "add": "添加",

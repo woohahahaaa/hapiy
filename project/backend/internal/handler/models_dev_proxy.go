@@ -15,10 +15,14 @@ import (
 
 const modelsDevURL = "https://models.dev/api.json"
 const modelsDevCacheTTL = 24 * time.Hour
+
 // modelsDevFetchTimeout 与 modelsDevRetryAfter 决定离线时最坏等待：models.dev
 // 不可达（离线、被墙、代理黑洞）会一直挂到超时；超时后记下失败时间，
 // modelsDevRetryAfter 内的调用直接复用同一个错误，不再各等一轮。
-const modelsDevFetchTimeout = 20 * time.Second
+// 快照 gzip 后约 760KB，跨境链路会抖：单次 45s、失败再试一次，
+// 相当一部分抖动在第一次超时后会恢复。
+const modelsDevFetchTimeout = 45 * time.Second
+const modelsDevFetchAttempts = 2
 const modelsDevRetryAfter = 30 * time.Second
 
 type modelsDevModel struct {
@@ -99,15 +103,19 @@ func (p *modelsDevProxy) load() ([]modelsDevModel, error) {
 
 	p.mu.Lock()
 	p.inflight = nil
-	fetch.models, fetch.err = models, err
 	if err != nil {
 		p.failedAt = time.Now()
 		p.failure = err
+		// 有旧快照就先用旧数据：一次拉取失败不该把整页打成空。
+		if p.cached != nil {
+			models, err = p.cached.models, nil
+		}
 	} else {
 		p.cached = &modelsDevSnapshot{models: models, fetchedAt: time.Now()}
 		p.failedAt = time.Time{}
 		p.failure = nil
 	}
+	fetch.models, fetch.err = models, err
 	p.mu.Unlock()
 	close(fetch.done)
 	return models, err
@@ -133,6 +141,18 @@ func (p *modelsDevProxy) peek() []modelsDevModel {
 }
 
 func fetchModelsDev() ([]modelsDevModel, error) {
+	var lastErr error
+	for attempt := 0; attempt < modelsDevFetchAttempts; attempt++ {
+		models, err := fetchModelsDevOnce()
+		if err == nil {
+			return models, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
+
+func fetchModelsDevOnce() ([]modelsDevModel, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), modelsDevFetchTimeout)
 	defer cancel()
 

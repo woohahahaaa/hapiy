@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppIcon } from '@/components/wooh/AppIcon'
-import { PageHeader } from '@/components/wooh/PageHeader'
+import { SettingsGroup, SettingsPage } from '@/components/wooh/SettingsPage'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
@@ -92,93 +91,86 @@ export function ChannelAffinityPage() {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <PageHeader description={t('affinity.pageDescription')} />
-      <div className="flex-1 overflow-auto p-6">
-        <Card>
-          <CardContent>
-            {state.kind === 'loading' && (
-              <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
-                <AppIcon name="progress_activity" size={16} className="animate-spin" /> {t('loading')}
-              </div>
-            )}
+    <SettingsPage description={t('affinity.pageDescription')}>
+      {state.kind === 'loading' && (
+        <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
+          <AppIcon name="progress_activity" size={16} className="animate-spin" /> {t('loading')}
+        </div>
+      )}
 
-            {state.kind === 'error' && (
-              <div className="flex flex-col items-center gap-3 py-8 text-center">
-                <AppIcon name="warning" size={32} className="text-destructive" />
-                <p className="text-sm text-muted-foreground">{state.message}</p>
-                <Button variant="outline" size="sm" onClick={load}>
-                  <AppIcon name="refresh" data-icon="inline-start" /> {t('common:action.retry')}
-                </Button>
-              </div>
-            )}
+      {state.kind === 'error' && (
+        <div className="flex flex-col items-center gap-3 py-8 text-center">
+          <AppIcon name="warning" size={32} className="text-destructive" />
+          <p className="text-sm text-muted-foreground">{state.message}</p>
+          <Button variant="outline" size="sm" onClick={load}>
+            <AppIcon name="refresh" data-icon="inline-start" /> {t('common:action.retry')}
+          </Button>
+        </div>
+      )}
 
-            {state.kind === 'ready' && (
-              <div className="flex max-w-xl flex-col gap-6">
-                <div>
-                  <label className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-                    <Switch checked={enabled} onCheckedChange={setEnabled} />
-                    {t('affinity.enableLabel')}
-                  </label>
-                  <p className="mt-1 text-xs text-muted-foreground">{t('affinity.enableHint')}</p>
-                </div>
+      {state.kind === 'ready' && (
+        <SettingsGroup contentClassName="flex max-w-xl flex-col gap-6">
+          <div>
+            <label className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+              <Switch checked={enabled} onCheckedChange={setEnabled} />
+              {t('affinity.enableLabel')}
+            </label>
+            <p className="mt-1 text-xs text-muted-foreground">{t('affinity.enableHint')}</p>
+          </div>
 
-                <Separator />
+          <Separator />
 
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel>{t('affinity.sessionFieldsLabel')}</FieldLabel>
-                    <Textarea
-                      rows={3}
-                      value={sessionText}
-                      onChange={(event) => setSessionText(event.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">{t('affinity.sessionFieldsHint')}</p>
-                    <p className="text-xs text-muted-foreground">{t('affinity.sessionFieldsCommon')}</p>
-                  </Field>
+          <FieldGroup>
+            <Field>
+              <FieldLabel>{t('affinity.sessionFieldsLabel')}</FieldLabel>
+              <Textarea
+                rows={3}
+                value={sessionText}
+                onChange={(event) => setSessionText(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">{t('affinity.sessionFieldsHint')}</p>
+              <p className="text-xs text-muted-foreground">{t('affinity.sessionFieldsCommon')}</p>
+            </Field>
 
-                  <Separator />
+            <Separator />
 
-                  <Field>
-                    <FieldLabel>{t('affinity.modelFieldsLabel')}</FieldLabel>
-                    <Textarea
-                      rows={3}
-                      value={modelText}
-                      onChange={(event) => setModelText(event.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">{t('affinity.modelFieldsHint')}</p>
-                    <p className="text-xs text-muted-foreground">{t('affinity.modelFieldsCommon')}</p>
-                  </Field>
+            <Field>
+              <FieldLabel>{t('affinity.modelFieldsLabel')}</FieldLabel>
+              <Textarea
+                rows={3}
+                value={modelText}
+                onChange={(event) => setModelText(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">{t('affinity.modelFieldsHint')}</p>
+              <p className="text-xs text-muted-foreground">{t('affinity.modelFieldsCommon')}</p>
+            </Field>
 
-                  <Separator />
+            <Separator />
 
-                  <Field>
-                    <FieldLabel htmlFor="affinity-ttl">{t('affinity.ttlLabel')}</FieldLabel>
-                    <Input
-                      id="affinity-ttl"
-                      type="number"
-                      min={1}
-                      className="w-40"
-                      value={ttlText}
-                      onChange={(event) => setTtlText(event.target.value)}
-                    />
-                    <p className="text-xs text-muted-foreground">{t('affinity.ttlHint')}</p>
-                  </Field>
-                </FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="affinity-ttl">{t('affinity.ttlLabel')}</FieldLabel>
+              <Input
+                id="affinity-ttl"
+                type="number"
+                min={1}
+                className="w-40"
+                value={ttlText}
+                onChange={(event) => setTtlText(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">{t('affinity.ttlHint')}</p>
+            </Field>
+          </FieldGroup>
 
-                <Separator />
+          <Separator />
 
-                <div>
-                  <Button disabled={saving} onClick={() => void handleSave()}>
-                    {saving && <AppIcon name="progress_activity" data-icon="inline-start" className="animate-spin" />}
-                    {t('common:action.save')}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+          <div>
+            <Button disabled={saving} onClick={() => void handleSave()}>
+              {saving && <AppIcon name="progress_activity" data-icon="inline-start" className="animate-spin" />}
+              {t('common:action.save')}
+            </Button>
+          </div>
+        </SettingsGroup>
+      )}
+    </SettingsPage>
   )
 }
