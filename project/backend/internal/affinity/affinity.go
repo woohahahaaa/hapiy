@@ -87,8 +87,19 @@ func (s *Store) Save(setting *Setting) error {
 		FirstOrCreate(&model.Setting{Key: SettingKey}).Error
 }
 
+// Defaults applied when no channel-affinity setting has been saved yet.
+var (
+	DefaultSessionIDFields = []string{"X-Conversation-Id", "X-Session-Id", "x-opencode-session"}
+	DefaultModelFields     = []string{"model"}
+)
+
 func defaultSetting() *Setting {
-	return &Setting{Enabled: false, SessionIDFields: []string{}, ModelFields: []string{}, TTLSeconds: DefaultTTLSeconds}
+	return &Setting{
+		Enabled:         true,
+		SessionIDFields: append([]string(nil), DefaultSessionIDFields...),
+		ModelFields:     append([]string(nil), DefaultModelFields...),
+		TTLSeconds:      DefaultTTLSeconds,
+	}
 }
 
 func normalize(setting *Setting) {
@@ -108,12 +119,22 @@ func normalize(setting *Setting) {
 // enabled rule's TTL carried over. Derivation is idempotent and writes
 // nothing; the merged key appears the first time the user saves.
 func (s *Store) loadLegacy() (*Setting, error) {
-	out := defaultSetting()
-
 	raw, err := service.GetSetting(s.db, legacyRulesKey)
 	if err != nil {
 		return nil, err
 	}
+	rawFallback, err := service.GetSetting(s.db, legacyFallbackKey)
+	if err != nil {
+		return nil, err
+	}
+	if raw == "" && rawFallback == "" {
+		return defaultSetting(), nil
+	}
+	out := defaultSetting()
+	out.Enabled = false
+	out.SessionIDFields = []string{}
+	out.ModelFields = []string{}
+
 	if raw != "" {
 		var legacy struct {
 			DefaultTTLSeconds int `json:"default_ttl_seconds"`
@@ -146,10 +167,7 @@ func (s *Store) loadLegacy() (*Setting, error) {
 		}
 	}
 
-	raw, err = service.GetSetting(s.db, legacyFallbackKey)
-	if err != nil {
-		return nil, err
-	}
+	raw = rawFallback
 	if raw != "" {
 		var legacy struct {
 			Enabled         bool     `json:"enabled"`

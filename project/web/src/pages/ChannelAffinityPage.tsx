@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Separator } from '@/components/ui/separator'
 import { toast } from '@/components/ui/toast'
 import { dashboardApi, DashboardApiError, type ChannelAffinitySetting } from '@/lib/dashboard-api'
 import { i18n } from '@/i18n/i18n'
@@ -113,14 +114,16 @@ export function ChannelAffinityPage() {
             )}
 
             {state.kind === 'ready' && (
-              <div className="flex flex-col gap-4">
+              <div className="flex max-w-xl flex-col gap-6">
                 <div>
-                  <label className="flex items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
                     <Switch checked={enabled} onCheckedChange={setEnabled} />
                     {t('affinity.enableLabel')}
                   </label>
                   <p className="mt-1 text-xs text-muted-foreground">{t('affinity.enableHint')}</p>
                 </div>
+
+                <Separator />
 
                 <FieldGroup>
                   <Field>
@@ -134,6 +137,8 @@ export function ChannelAffinityPage() {
                     <p className="text-xs text-muted-foreground">{t('affinity.sessionFieldsCommon')}</p>
                   </Field>
 
+                  <Separator />
+
                   <Field>
                     <FieldLabel>{t('affinity.modelFieldsLabel')}</FieldLabel>
                     <Textarea
@@ -144,6 +149,8 @@ export function ChannelAffinityPage() {
                     <p className="text-xs text-muted-foreground">{t('affinity.modelFieldsHint')}</p>
                     <p className="text-xs text-muted-foreground">{t('affinity.modelFieldsCommon')}</p>
                   </Field>
+
+                  <Separator />
 
                   <Field>
                     <FieldLabel htmlFor="affinity-ttl">{t('affinity.ttlLabel')}</FieldLabel>
@@ -158,6 +165,8 @@ export function ChannelAffinityPage() {
                     <p className="text-xs text-muted-foreground">{t('affinity.ttlHint')}</p>
                   </Field>
                 </FieldGroup>
+
+                <Separator />
 
                 <div>
                   <Button disabled={saving} onClick={() => void handleSave()}>

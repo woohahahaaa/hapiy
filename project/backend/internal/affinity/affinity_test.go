@@ -26,14 +26,23 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if setting.Enabled {
-		t.Fatalf("expected disabled by default")
+	if !setting.Enabled {
+		t.Fatalf("expected enabled by default")
 	}
 	if setting.TTLSeconds != DefaultTTLSeconds {
 		t.Fatalf("expected default ttl %d, got %d", DefaultTTLSeconds, setting.TTLSeconds)
 	}
-	if len(setting.SessionIDFields) != 0 || len(setting.ModelFields) != 0 {
-		t.Fatalf("expected empty field lists, got %+v", setting)
+	wantSession := []string{"X-Conversation-Id", "X-Session-Id", "x-opencode-session"}
+	if len(setting.SessionIDFields) != len(wantSession) {
+		t.Fatalf("unexpected session fields: %+v", setting.SessionIDFields)
+	}
+	for i, want := range wantSession {
+		if setting.SessionIDFields[i] != want {
+			t.Fatalf("session field %d: want %q, got %q", i, want, setting.SessionIDFields[i])
+		}
+	}
+	if len(setting.ModelFields) != 1 || setting.ModelFields[0] != "model" {
+		t.Fatalf("unexpected model fields: %+v", setting.ModelFields)
 	}
 }
 

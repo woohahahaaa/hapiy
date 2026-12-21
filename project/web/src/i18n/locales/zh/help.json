@@ -8,7 +8,7 @@
   "tocTitle": "本页目录",
   "noResults": "没有找到相关内容",
   "heroTitle": "hapiy帮助文档",
-  "heroDescription": "自托管的AI网关与Agent接入管理器：分发模型、接管AI工具配置，从第一条转发链路开始。",
+  "heroDescription": "hapiy 是一个 AI 模型的管理和转发平台：集中管理供应商与 Key，给 Agent 软件一个统一入口。",
   "footer": "hapiy帮助文档 · 内容随版本更新，以实际页面为准",
   "quickLinks": {
     "quickStart": {
@@ -32,7 +32,7 @@
       "description": "改写、并发控制、故障转移与渠道亲和"
     },
     "monitor": {
-      "id": "日志",
+      "id": "日志中心",
       "title": "日志中心",
       "description": "活动请求、使用记录与请求抓取"
     },
