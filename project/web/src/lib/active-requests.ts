@@ -11,3 +11,24 @@ export function sortActiveRequests(rows: readonly ActiveRequest[]): ActiveReques
     return a.startTime < b.startTime ? 1 : a.startTime > b.startTime ? -1 : 0
   })
 }
+
+// Total tokens for an active/finished live request. The backend already
+// fills totalTokens; older snapshots and partial live updates only carry
+// prompt/completion counters, so fall back to their sum.
+export function activeRequestTotalTokens(
+  row: Pick<ActiveRequest, 'promptTokens' | 'completionTokens' | 'totalTokens'>,
+): number {
+  if (row.totalTokens > 0) return row.totalTokens
+  return row.promptTokens + row.completionTokens
+}
+
+// Speed = total tokens / full elapsed time in seconds, matching the 使用记录
+// speed column (total includes prompt and completion, connect time included).
+// Returns null until the request has both token usage and elapsed time.
+export function activeRequestSpeed(
+  row: Pick<ActiveRequest, 'promptTokens' | 'completionTokens' | 'totalTokens' | 'elapsedMs'>,
+): string | null {
+  const tokens = activeRequestTotalTokens(row)
+  if (tokens <= 0 || row.elapsedMs <= 0) return null
+  return `${(tokens * 1000 / row.elapsedMs).toFixed(1)} tok/s`
+}

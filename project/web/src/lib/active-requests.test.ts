@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ActiveRequest } from './dashboard-api'
-import { sortActiveRequests } from './active-requests'
+import { activeRequestSpeed, activeRequestTotalTokens, sortActiveRequests } from './active-requests'
 
 function request(requestId: string, startTime: string, endTime: string | null): ActiveRequest {
   return {
@@ -20,6 +20,11 @@ function request(requestId: string, startTime: string, endTime: string | null): 
     stage: endTime === null ? 'receiving_stream' : '',
     chunkCount: 0,
     bytesReceived: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
     pathNodeIds: [],
     affinityReuse: '',
   }
@@ -71,5 +76,18 @@ describe('sortActiveRequests', () => {
     ]
     sortActiveRequests(rows)
     expect(rows.map((r) => r.requestId)).toEqual(['finished', 'active'])
+  })
+})
+
+describe('activeRequest token usage and speed', () => {
+  it('falls back to prompt + completion when totalTokens is not filled', () => {
+    expect(activeRequestTotalTokens({ promptTokens: 10, completionTokens: 5, totalTokens: 0 })).toBe(15)
+    expect(activeRequestTotalTokens({ promptTokens: 10, completionTokens: 5, totalTokens: 42 })).toBe(42)
+  })
+
+  it('computes tokens per second from total tokens and elapsed time', () => {
+    expect(activeRequestSpeed({ promptTokens: 10, completionTokens: 15, totalTokens: 25, elapsedMs: 1000 })).toBe('25.0 tok/s')
+    expect(activeRequestSpeed({ promptTokens: 0, completionTokens: 0, totalTokens: 0, elapsedMs: 1000 })).toBeNull()
+    expect(activeRequestSpeed({ promptTokens: 10, completionTokens: 0, totalTokens: 10, elapsedMs: 0 })).toBeNull()
   })
 })

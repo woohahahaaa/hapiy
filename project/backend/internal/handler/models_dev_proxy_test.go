@@ -1,6 +1,23 @@
 package handler
 
-import "testing"
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func fakeModelsDevServer(status int, providerName string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if status != http.StatusOK {
+			w.WriteHeader(status)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"%s":{"name":"%s","models":{"m1":{"name":"M1","cost":{"input":1,"output":2},"limit":{"context":1000,"output":100},"modalities":{"input":["text"],"output":["text"]}}}}}`,
+			providerName, providerName)
+	}))
+}
 
 func TestFindModelsDevRow_normalizesHyphensAndSpaces(t *testing.T) {
 	models := []modelsDevModel{
@@ -40,5 +57,63 @@ func TestFindModelsDevRow_mismatch(t *testing.T) {
 	}
 	if _, ok := findModelsDevRow(models, "glm-5.3", "OpenAI"); ok {
 		t.Fatal("expected no match for unrelated supplier")
+	}
+}
+
+func TestModelsDevURLs(t *testing.T) {
+	t.Setenv("HAPIY_MODELS_DEV_URL", "")
+	urls := modelsDevURLs()
+	if len(urls) < 2 || urls[0] != modelsDevURL {
+		t.Fatalf("default urls = %v, want official first then mirrors", urls)
+	}
+
+	t.Setenv("HAPIY_MODELS_DEV_URL", " https://a.example/api.json , , https://b.example/api.json ")
+	custom := modelsDevURLs()
+	if len(custom) != 2 || custom[0] != "https://a.example/api.json" || custom[1] != "https://b.example/api.json" {
+		t.Fatalf("override urls = %v", custom)
+	}
+}
+
+func TestFetchModelsDevPrefersOfficial(t *testing.T) {
+	official := fakeModelsDevServer(http.StatusOK, "official")
+	defer official.Close()
+	mirror := fakeModelsDevServer(http.StatusOK, "mirror")
+	defer mirror.Close()
+	t.Setenv("HAPIY_MODELS_DEV_URL", official.URL+","+mirror.URL)
+
+	models, err := fetchModelsDev()
+	if err != nil {
+		t.Fatalf("fetch failed: %v", err)
+	}
+	if len(models) != 1 || models[0].ProviderName != "official" {
+		t.Fatalf("got %+v, want official source", models)
+	}
+}
+
+func TestFetchModelsDevFallsBackToMirror(t *testing.T) {
+	official := fakeModelsDevServer(http.StatusBadGateway, "official")
+	defer official.Close()
+	mirror := fakeModelsDevServer(http.StatusOK, "mirror")
+	defer mirror.Close()
+	t.Setenv("HAPIY_MODELS_DEV_URL", official.URL+","+mirror.URL)
+
+	models, err := fetchModelsDev()
+	if err != nil {
+		t.Fatalf("fetch failed: %v", err)
+	}
+	if len(models) != 1 || models[0].ProviderName != "mirror" {
+		t.Fatalf("got %+v, want mirror source", models)
+	}
+}
+
+func TestFetchModelsDevAllFail(t *testing.T) {
+	official := fakeModelsDevServer(http.StatusBadGateway, "official")
+	defer official.Close()
+	mirror := fakeModelsDevServer(http.StatusBadGateway, "mirror")
+	defer mirror.Close()
+	t.Setenv("HAPIY_MODELS_DEV_URL", official.URL+","+mirror.URL)
+
+	if _, err := fetchModelsDev(); err == nil {
+		t.Fatal("expected error when all sources fail")
 	}
 }

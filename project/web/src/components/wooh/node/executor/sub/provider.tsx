@@ -1,4 +1,4 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { SlotItemCard } from '@/components/wooh/node/slot/items/SlotItemCard'
 import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
@@ -97,18 +97,18 @@ export function NodeExecutorProvider({ index, child, providers, takenLabels, fla
       )}
     >
       <div className="space-y-1.5">
-        <Select value={selectedId} onValueChange={(value) => value && onSelect(value)}>
-          <SelectTrigger size="sm" className="w-full rounded-md">
-            <SelectValue placeholder={t('provider.selectPlaceholder')} />
-          </SelectTrigger>
-          <SelectContent>
-            {filteredProviders.map((opt) => (
-              <SelectItem key={opt.id} value={opt.id} disabled={opt.id !== selectedId && takenLabels.has(opt.id)}>
-                {opt.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Dropdown
+          value={selectedId}
+          onValueChange={(value) => value && onSelect(value)}
+          placeholder={t('provider.selectPlaceholder')}
+          size="sm"
+          className="w-full rounded-md"
+          options={filteredProviders.map((opt) => ({
+            value: opt.id,
+            label: opt.name,
+            disabled: opt.id !== selectedId && takenLabels.has(opt.id),
+          }))}
+        />
         {bound && (
           <div className="space-y-1 pl-2.5 text-xs">
             <div className="space-y-1">

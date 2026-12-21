@@ -3,7 +3,7 @@ import { AppIcon } from '@/components/wooh/AppIcon'
 import { ConditionList } from './ConditionList'
 import { ActionRow } from './ActionRow'
 import type { PathHelpFormat } from './GjsonPathHelp'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import {
   emptyAction,
   emptyCondition,
@@ -124,20 +124,15 @@ export function BlockCard({
               {t('section.conditions')}
             </span>
             <div className="flex items-center gap-1.5">
-              <Select
+              <Dropdown
                 value={block.conditionLogic ?? 'AND'}
                 onValueChange={(v) => onChange({ ...block, conditionLogic: v as 'AND' | 'OR' })}
-              >
-                <SelectTrigger className="h-6 w-[140px]" size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="AND">{t('logic.and')}</SelectItem>
-                    <SelectItem value="OR">{t('logic.or')}</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                className="h-6 w-[140px]"
+                options={[
+                  { value: 'AND', label: t('logic.and') },
+                  { value: 'OR', label: t('logic.or') },
+                ]}
+              />
               <button
                 type="button"
                 onClick={() => onChange({ ...block, conditions: [...block.conditions, emptyCondition()] })}

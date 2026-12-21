@@ -103,6 +103,27 @@ describe('dashboardApi.listLogs stage timings', () => {
   })
 })
 
+describe('dashboardApi.listLogs source IP', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('parses the recorded source IP and defaults it to empty', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      data: [
+        baseLog({ ip: '192.168.31.200' }),
+        baseLog({ id: 'log-2' }),
+      ],
+      total: 2,
+    })))
+
+    const result = await dashboardApi.listLogs({ limit: 20, offset: 0 })
+
+    expect(result.logs[0].ip).toBe('192.168.31.200')
+    expect(result.logs[1].ip).toBe('')
+  })
+})
+
 describe('dashboardApi.listLogs channel affinity', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

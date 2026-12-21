@@ -9,14 +9,7 @@ import {
   DialogTitle,
 } from '@/components/wooh/dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { JsonHighlight } from '@/components/wooh/JsonHighlight'
 import { dashboardApi } from '@/lib/dashboard-api'
 import type { RewriteRule, ResponseRewriteRule } from '@/lib/dashboard-api'
@@ -140,23 +133,22 @@ export function RewriteTestDialog({
         {showSelector && (<>
           <div className="flex shrink-0 items-center gap-3 px-6 py-3">
             <span className="text-sm font-medium text-nowrap">{t('testDialog.selectRule')}</span>
-            <Select
+            <Dropdown
               value={selectedRuleId}
-              onValueChange={readonlyRule ? undefined : setSelectedRuleId}
-            >
-              <SelectTrigger className="flex-1" disabled={readonlyRule}>
-                <SelectValue placeholder={t('testDialog.selectPlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {rules.map((rule) => (
-                    <SelectItem key={rule.id} value={rule.id}>
-                      <span className={`font-mono text-xs ${readonlyRule ? 'text-muted-foreground' : ''}`}>{rule.name}</span>
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+              onValueChange={(value) => {
+                if (!readonlyRule) setSelectedRuleId(value)
+              }}
+              className="flex-1"
+              disabled={readonlyRule}
+              placeholder={t('testDialog.selectPlaceholder')}
+              options={rules.map((rule) => ({
+                value: rule.id,
+                label: (
+                  <span className={`font-mono text-xs ${readonlyRule ? 'text-muted-foreground' : ''}`}>{rule.name}</span>
+                ),
+                searchText: rule.name,
+              }))}
+            />
             {readonlyRule && rules.length > 1 && (
               <span className="text-xs text-muted-foreground">
                 {t('testDialog.sequentialHint', { count: rules.length })}

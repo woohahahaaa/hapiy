@@ -8,7 +8,7 @@ import { AgentModeToggle } from '@/components/wooh/AgentModeToggle'
 import { AgentThinkingPicker } from '@/components/wooh/AgentThinkingPicker'
 import { AppIcon } from '@/components/wooh/AppIcon'
 import { Button } from '@/components/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { toast } from '@/components/ui/toast'
 import { apiBaseUrl, dashboardApi, DashboardApiError } from '@/lib/dashboard-api'
 import type { ChatMessageRecord, ChatModelOption, ChatModelUsage, ChatReasoningEffort, ChatSendMode, ChatStep, ChatThread, ChatUIAction } from '@/lib/dashboard-api'
@@ -374,44 +374,47 @@ export function AgentChat({ className }: { readonly className?: string }) {
               <Button size="icon-sm" variant="ghost" aria-label={t('newChat')} onClick={startNewThread}>
                 <AppIcon name="add" />
               </Button>
-              <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
-                <PopoverTrigger asChild>
+              <Dropdown
+                open={historyOpen}
+                onOpenChange={setHistoryOpen}
+                align="end"
+                contentClassName="w-72"
+                trigger={
                   <Button size="icon-sm" variant="ghost" aria-label={t('history')}>
                     <AppIcon name="chat_history" />
                   </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-72 p-1">
-                  <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{t('history')}</div>
-                  <div className="max-h-80 overflow-y-auto">
-                    {threads.length === 0 && (
-                      <div className="px-2 py-3 text-xs text-muted-foreground">{t('noThreads')}</div>
-                    )}
-                    {threads.map((thread) => (
-                      <div key={thread.id} className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void openThread(thread)}
-                          className={
-                            'min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted ' +
-                            (activeThread?.id === thread.id ? 'bg-muted font-medium' : '')
-                          }
-                          title={thread.title || t('untitled')}
-                        >
-                          {thread.title || t('untitled')}
-                        </button>
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={t('deleteThread')}
-                          onClick={() => void removeThread(thread)}
-                        >
-                          <AppIcon name="delete" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                </PopoverContent>
-              </Popover>
+                }
+              >
+                <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{t('history')}</div>
+                <div className="max-h-80 overflow-y-auto">
+                  {threads.length === 0 && (
+                    <div className="px-2 py-3 text-xs text-muted-foreground">{t('noThreads')}</div>
+                  )}
+                  {threads.map((thread) => (
+                    <div key={thread.id} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void openThread(thread)}
+                        className={
+                          'min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted ' +
+                          (activeThread?.id === thread.id ? 'bg-muted font-medium' : '')
+                        }
+                        title={thread.title || t('untitled')}
+                      >
+                        {thread.title || t('untitled')}
+                      </button>
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={t('deleteThread')}
+                        onClick={() => void removeThread(thread)}
+                      >
+                        <AppIcon name="delete" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </Dropdown>
               <Button
                 size="sm"
                 variant="secondary"

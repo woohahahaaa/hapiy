@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -16,12 +17,37 @@ import (
 const modelsDevURL = "https://models.dev/api.json"
 const modelsDevCacheTTL = 24 * time.Hour
 
+// modelsDevMirrorURLs 是官方源不可达时的回退源：GitHub 上每日同步 api.json 的
+// 快照仓库（JochenYang/models.dev），经 jsDelivr 与 gh-proxy 两个国内可直连的
+// 镜像取，北京实测 7MB 约 3–4s。上游数据最多滞后一天。
+var modelsDevMirrorURLs = []string{
+	"https://cdn.jsdelivr.net/gh/JochenYang/models.dev@main/api.json",
+	"https://gh-proxy.com/https://raw.githubusercontent.com/JochenYang/models.dev/main/api.json",
+}
+
+// modelsDevURLs 返回按顺序尝试的源：HAPIY_MODELS_DEV_URL（逗号分隔）优先，
+// 未设置时官方源在前、GitHub 镜像兜底。
+func modelsDevURLs() []string {
+	if raw := strings.TrimSpace(os.Getenv("HAPIY_MODELS_DEV_URL")); raw != "" {
+		var out []string
+		for _, part := range strings.Split(raw, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return append([]string{modelsDevURL}, modelsDevMirrorURLs...)
+}
+
 // modelsDevFetchTimeout 与 modelsDevRetryAfter 决定离线时最坏等待：models.dev
 // 不可达（离线、被墙、代理黑洞）会一直挂到超时；超时后记下失败时间，
 // modelsDevRetryAfter 内的调用直接复用同一个错误，不再各等一轮。
-// 快照 gzip 后约 760KB，跨境链路会抖：单次 45s、失败再试一次，
-// 相当一部分抖动在第一次超时后会恢复。
-const modelsDevFetchTimeout = 45 * time.Second
+// 每轮并发拉官方与全部镜像、10s 超时；官方有结果优先用官方，官方失败/超时
+// 用镜像已拿到的结果；一轮都没拿到再开下一轮，两轮（20s）都失败才报错。
+const modelsDevFetchTimeout = 10 * time.Second
 const modelsDevFetchAttempts = 2
 const modelsDevRetryAfter = 30 * time.Second
 
@@ -141,9 +167,10 @@ func (p *modelsDevProxy) peek() []modelsDevModel {
 }
 
 func fetchModelsDev() ([]modelsDevModel, error) {
+	urls := modelsDevURLs()
 	var lastErr error
 	for attempt := 0; attempt < modelsDevFetchAttempts; attempt++ {
-		models, err := fetchModelsDevOnce()
+		models, err := fetchModelsDevRound(urls)
 		if err == nil {
 			return models, nil
 		}
@@ -152,11 +179,80 @@ func fetchModelsDev() ([]modelsDevModel, error) {
 	return nil, lastErr
 }
 
-func fetchModelsDevOnce() ([]modelsDevModel, error) {
+type modelsDevResult struct {
+	index  int
+	models []modelsDevModel
+	err    error
+}
+
+// fetchModelsDevRound 在 modelsDevFetchTimeout 内并发拉取所有源：urls[0] 是官方，
+// 其余是镜像。官方拿到立即采用；官方失败/超时则用镜像里已成功的结果；都没有则报错。
+func fetchModelsDevRound(urls []string) ([]modelsDevModel, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), modelsDevFetchTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsDevURL, nil)
+	results := make(chan modelsDevResult, len(urls))
+	for i, u := range urls {
+		go func(i int, u string) {
+			models, err := fetchModelsDevOnce(ctx, u)
+			results <- modelsDevResult{index: i, models: models, err: err}
+		}(i, u)
+	}
+
+	officialDone := false
+	var officialErr error
+	var mirrorModels []modelsDevModel
+	mirrorReady := false
+	pending := len(urls)
+	lastErr := error(nil)
+	for pending > 0 {
+		select {
+		case r := <-results:
+			pending--
+			switch {
+			case r.index == 0:
+				officialDone = true
+				if r.err == nil {
+					return r.models, nil
+				}
+				officialErr = r.err
+				lastErr = r.err
+			case r.err == nil && !mirrorReady:
+				mirrorReady = true
+				mirrorModels = r.models
+			case r.err != nil:
+				lastErr = r.err
+			}
+			if officialDone && mirrorReady {
+				return mirrorModels, nil
+			}
+		case <-ctx.Done():
+			if mirrorReady {
+				return mirrorModels, nil
+			}
+			if officialErr != nil {
+				return nil, officialErr
+			}
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			return nil, ctx.Err()
+		}
+	}
+	if mirrorReady {
+		return mirrorModels, nil
+	}
+	if officialErr != nil {
+		return nil, officialErr
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, ctx.Err()
+}
+
+func fetchModelsDevOnce(ctx context.Context, url string) ([]modelsDevModel, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}

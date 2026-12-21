@@ -1,8 +1,5 @@
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AppIcon } from '@/components/wooh/AppIcon'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
+import { Dropdown } from '@/components/wooh/dropdown'
 import type { ChatReasoningEffort } from '@/lib/dashboard-api'
 
 export type AgentThinkingPickerProps = {
@@ -24,12 +21,17 @@ const LEVELS: readonly { value: ChatReasoningEffort; key: ThinkingKey }[] = [
 // reasoning.effort, so it only affects this conversation's next messages.
 export function AgentThinkingPicker({ effort, onChange }: AgentThinkingPickerProps) {
   const { t } = useTranslation('agentPanel')
-  const [open, setOpen] = useState(false)
   const active = LEVELS.find((level) => level.value === effort) ?? LEVELS[0]
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+    <Dropdown
+      value={effort}
+      onValueChange={(next) => onChange(next as ChatReasoningEffort)}
+      align="end"
+      contentClassName="w-40"
+      header={t('thinkingLabel')}
+      options={LEVELS.map((level) => ({ value: level.value, label: t(level.key) }))}
+      trigger={
         <button
           type="button"
           aria-label={t('thinkingLabel')}
@@ -40,27 +42,7 @@ export function AgentThinkingPicker({ effort, onChange }: AgentThinkingPickerPro
             {t('thinkingLabelColon')} {t(active.key)}
           </span>
         </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-40 p-1">
-        <div className="px-2 py-1 text-[11px] text-muted-foreground">{t('thinkingLabel')}</div>
-        {LEVELS.map((level) => (
-          <button
-            key={level.value || 'default'}
-            type="button"
-            onClick={() => {
-              onChange(level.value)
-              setOpen(false)
-            }}
-            className={cn(
-              'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-muted',
-              effort === level.value && 'bg-muted font-medium',
-            )}
-          >
-            <span>{t(level.key)}</span>
-            {effort === level.value && <AppIcon name="check" size={14} className="shrink-0" />}
-          </button>
-        ))}
-      </PopoverContent>
-    </Popover>
+      }
+    />
   )
 }

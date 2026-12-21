@@ -3,14 +3,7 @@
 import type { JSX } from "react"
 import * as React from "react"
 import { useTranslation } from "react-i18next"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Dropdown } from '@/components/wooh/dropdown'
 import { Button } from "@/components/ui/button"
 import { AppIcon } from '@/components/wooh/AppIcon'
 
@@ -63,20 +56,14 @@ export function Pagination({
     <div className="mt-4 flex items-center justify-between">
       <div className="flex items-center gap-2">
         <span className="text-xs text-muted-foreground">{t('pagination.perPage')}</span>
-        <Select value={String(limit)} onValueChange={handleLimitChange}>
-          <SelectTrigger size="sm" className="w-20">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent side="top">
-            <SelectGroup>
-              {pageSizeOptions.map((n) => (
-                <SelectItem key={n} value={String(n)}>
-                  {n}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        <Dropdown
+          value={String(limit)}
+          onValueChange={handleLimitChange}
+          size="sm"
+          className="w-20"
+          side="top"
+          options={pageSizeOptions.map((n) => ({ value: String(n), label: n }))}
+        />
         <span className="text-xs text-muted-foreground">{t('pagination.rows')}</span>
       </div>
       <div className="text-xs text-muted-foreground">

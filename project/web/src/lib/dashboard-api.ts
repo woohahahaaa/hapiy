@@ -214,6 +214,9 @@ export type UsageLog = {
   // post-rewrite recall (the request rewrite synthesized the session id);
   // the UI notes that on the channel-affinity field.
   readonly affinityAfterRewrite: boolean
+  // ip is the source address of the calling server / client as recorded by
+  // the gateway (LAN address when internal, public address when external).
+  readonly ip: string
 }
 
 export type LogListParams = {
@@ -285,6 +288,11 @@ export type ActiveRequest = {
   readonly stage: string
   readonly chunkCount: number
   readonly bytesReceived: number
+  readonly promptTokens: number
+  readonly completionTokens: number
+  readonly totalTokens: number
+  readonly cacheWriteTokens: number
+  readonly cacheReadTokens: number
   readonly pathNodeIds: readonly string[]
   readonly affinityReuse: string
 }
@@ -1778,6 +1786,7 @@ function parseLog(value: unknown): UsageLog {
       ? value.affinity_reuse_parts.split(',').map((s) => s.trim()).filter(Boolean)
       : [],
     affinityAfterRewrite: value.affinity_after_rewrite === true,
+    ip: readString(value.ip ?? '', 'log.ip'),
   }
 }
 
@@ -1977,6 +1986,11 @@ function parseActiveRequest(value: unknown): ActiveRequest {
     stage: readString(value.stage ?? '', 'active.stage'),
     chunkCount: readNumber(value.chunk_count ?? 0, 'active.chunk_count'),
     bytesReceived: readNumber(value.bytes_received ?? 0, 'active.bytes_received'),
+    promptTokens: readNumber(value.prompt_tokens ?? 0, 'active.prompt_tokens'),
+    completionTokens: readNumber(value.completion_tokens ?? 0, 'active.completion_tokens'),
+    totalTokens: readNumber(value.total_tokens ?? 0, 'active.total_tokens'),
+    cacheWriteTokens: readNumber(value.cache_write_tokens ?? 0, 'active.cache_write_tokens'),
+    cacheReadTokens: readNumber(value.cache_read_tokens ?? 0, 'active.cache_read_tokens'),
     pathNodeIds: readStringArray(value.path_node_ids ?? [], 'active.path_node_ids'),
     affinityReuse: readString(value.affinity_reuse ?? '', 'active.affinity_reuse'),
   }

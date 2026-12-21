@@ -6,13 +6,7 @@ import { PageHeader } from '@/components/wooh/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/wooh/checkbox'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import {
   Dialog,
   DialogContent,
@@ -1097,18 +1091,16 @@ function RuleDialog({
             </Field>
             <Field>
               <FieldLabel>{t('form.modelsContainerLabel')}</FieldLabel>
-              <Select
+              <Dropdown
                 value={modelsContainer || 'object'}
                 onValueChange={(v) => setModelsContainer(v === 'object' ? '' : 'array')}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder={t('form.modelsContainerPlaceholder')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="array">{t('form.containerArray')}</SelectItem>
-                  <SelectItem value="object">{t('form.containerObject')}</SelectItem>
-                </SelectContent>
-              </Select>
+                className="w-full"
+                placeholder={t('form.modelsContainerPlaceholder')}
+                options={[
+                  { value: 'array', label: t('form.containerArray') },
+                  { value: 'object', label: t('form.containerObject') },
+                ]}
+              />
               <p className="text-xs text-muted-foreground">
                 {t('form.modelsContainerHint')}
               </p>
@@ -1253,34 +1245,33 @@ function RecommendationTable({
                 </td>
                 {showScope ? (
                   <td className="px-2 py-1">
-                    <Select value={r.scope} onValueChange={(v) => update(i, (x) => ({ ...x, scope: v as 'provider' | 'model' }))}>
-                      <SelectTrigger className="h-6 w-full text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="provider">provider</SelectItem>
-                        <SelectItem value="model">model</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <Dropdown
+                      value={r.scope}
+                      onValueChange={(v) => update(i, (x) => ({ ...x, scope: v as 'provider' | 'model' }))}
+                      className="h-6 w-full text-xs"
+                      options={[
+                        { value: 'provider', label: 'provider' },
+                        { value: 'model', label: 'model' },
+                      ]}
+                    />
                   </td>
                 ) : null}
                 <td className="px-2 py-1">
-                  <Select
+                  <Dropdown
                     value={r.action ?? 'set'}
                     onValueChange={(v) => update(i, (x) => ({ ...x, action: v === 'set' ? undefined : (v as 'skip' | 'delete') }))}
-                  >
-                    <SelectTrigger className="h-6 w-full text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {REC_ACTIONS.map((a) => (
-                        <SelectItem key={a} value={a}>
+                    className="h-6 w-full text-xs"
+                    options={REC_ACTIONS.map((a) => ({
+                      value: a,
+                      label: (
+                        <>
                           {t('recAction.' + a)}
                           {a === 'set' ? t('recAction.setSuffix') : a === 'skip' ? t('recAction.skipSuffix') : t('recAction.deleteSuffix')}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                        </>
+                      ),
+                      searchText: t('recAction.' + a),
+                    }))}
+                  />
                 </td>
                 <td className="px-2 py-1">
                   <Input
@@ -1298,20 +1289,17 @@ function RecommendationTable({
                   />
                 </td>
                 <td className="px-2 py-1">
-                  <Select
+                  <Dropdown
                     value={r.op ?? 'raw'}
                     onValueChange={(v) => update(i, (x) => ({ ...x, op: v === 'raw' ? undefined : (v as 'bool' | 'first' | 'join') }))}
-                  >
-                    <SelectTrigger className="h-6 w-full text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="raw">raw</SelectItem>
-                      <SelectItem value="bool">bool</SelectItem>
-                      <SelectItem value="first">first</SelectItem>
-                      <SelectItem value="join">join</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    className="h-6 w-full text-xs"
+                    options={[
+                      { value: 'raw', label: 'raw' },
+                      { value: 'bool', label: 'bool' },
+                      { value: 'first', label: 'first' },
+                      { value: 'join', label: 'join' },
+                    ]}
+                  />
                 </td>
                 <td className="px-2 py-1">
                   <Input
@@ -1425,36 +1413,27 @@ function ModelInfoFieldsEditor({
                   />
                 </td>
                 <td className="px-2 py-1">
-                  <Select value={value[key].op} onValueChange={(v) => update(key, { op: v as AgentModelInfoFieldOp })}>
-                    <SelectTrigger className="h-6 w-full text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {AGENT_MODEL_INFO_FIELD_OPS.map((op) => (
-                        <SelectItem key={op} value={op}>
-                          {op}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Dropdown
+                    value={value[key].op}
+                    onValueChange={(v) => update(key, { op: v as AgentModelInfoFieldOp })}
+                    className="h-6 w-full text-xs"
+                    options={AGENT_MODEL_INFO_FIELD_OPS.map((op) => ({ value: op, label: op }))}
+                  />
                 </td>
                 <td className="px-2 py-1">
                   {/* variant_shape：仅 op=variants 时有效。对象=旧版 map（V1），
                       数组=opencode V2（[{id,settings}]）。丢掉会写出 V1 形状，
                       被 opencode V2 判为 malformed 整块跳过。 */}
-                  <Select
+                  <Dropdown
                     value={value[key].variantShape === 'array' ? 'array' : 'legacy'}
                     onValueChange={(v) => update(key, { variantShape: v === 'array' ? 'array' : '' })}
                     disabled={value[key].op !== 'variants'}
-                  >
-                    <SelectTrigger className="h-6 w-full text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="legacy">{t('modelInfoEditor.variantShape.legacy')}</SelectItem>
-                      <SelectItem value="array">{t('modelInfoEditor.variantShape.array')}</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    className="h-6 w-full text-xs"
+                    options={[
+                      { value: 'legacy', label: t('modelInfoEditor.variantShape.legacy') },
+                      { value: 'array', label: t('modelInfoEditor.variantShape.array') },
+                    ]}
+                  />
                 </td>
                 <td className="px-2 py-1">
                   <Input
@@ -1473,21 +1452,12 @@ function ModelInfoFieldsEditor({
                   />
                 </td>
                 <td className="px-2 py-1">
-                  <Select
+                  <Dropdown
                     value={value[key].action}
                     onValueChange={(v) => update(key, { action: v as 'set' | 'skip' | 'delete' })}
-                  >
-                    <SelectTrigger className="h-6 w-full text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {REC_ACTIONS.map((a) => (
-                        <SelectItem key={a} value={a}>
-                          {t('recAction.' + a)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    className="h-6 w-full text-xs"
+                    options={REC_ACTIONS.map((a) => ({ value: a, label: t('recAction.' + a) }))}
+                  />
                 </td>
               </tr>
             ))}

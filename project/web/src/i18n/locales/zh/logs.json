@@ -19,6 +19,7 @@
     "time": "时间",
     "startTime": "开始时间",
     "source": "来源",
+    "ip": "来源IP",
     "token": "令牌",
     "provider": "供应商",
     "model": "模型",
@@ -121,6 +122,7 @@
     },
     "active": {
       "title": "活跃请求",
+      "tokensSummary": "输入{{input}} / 输出{{output}}",
       "stageQueued": "排队中·已等{{elapsed}}",
       "stageConnecting": "连接上游{{provider}}·已{{elapsed}}",
       "stageWaitingUpstream": "等待上游响应·已{{elapsed}}",
@@ -196,7 +198,8 @@
     "preview": "预览"
   },
   "detail": {
-    "title": "记录详情{{id}}",
+    "title": "记录详情",
+    "sourceIp": "来源IP",
     "requestId": "请求ID",
     "providerKey": "上游Key",
     "upstreamUrl": "上游URL",

@@ -1,12 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { AppIcon } from '@/components/wooh/AppIcon'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 
 interface RuleSelectOption {
   readonly id: string
@@ -57,50 +50,42 @@ export function RuleSelect({
         ? resolvedEmptyHint
         : placeholder
   return (
-    <Select
+    <Dropdown
       value={triggerValue}
       onValueChange={(v) => onChange(v === NONE_VALUE ? null : v)}
       onOpenChange={(open) => {
         if (open) onOpenRefresh?.()
       }}
+      size="sm"
+      className="w-0 min-w-full rounded-md"
+      loading={loading}
+      loadingText={t('common:state.loading')}
+      renderValue={() => <span className="block min-w-0 truncate">{displayValue}</span>}
+      options={
+        error
+          ? []
+          : [
+              { value: NONE_VALUE, label: isEmpty ? resolvedEmptyHint : placeholder },
+              ...options.map((opt) => ({ value: opt.id, label: opt.label, disabled: opt.disabled })),
+            ]
+      }
     >
-      <SelectTrigger size="sm" className="w-0 min-w-full rounded-md">
-        <SelectValue placeholder={placeholder} className="min-w-0">
-          <span className="block min-w-0 truncate">{displayValue}</span>
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {loading ? (
-          <div className="flex items-center justify-center gap-1.5 px-2 py-2 text-xs text-muted-foreground">
-            <AppIcon name="progress_activity" size={12} className="animate-spin" />
-            {t('common:state.loading')}
-          </div>
-        ) : error ? (
-          <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
-            <span className="text-destructive">{t('ruleSelect.loadFailed')}</span>
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
-                onOpenRefresh?.()
-              }}
-              className="rounded-md border border-border px-1.5 py-0.5 transition-colors hover:bg-muted/60"
-            >
-              {t('common:action.retry')}
-            </button>
-          </div>
-        ) : (
-          <>
-            <SelectItem value={NONE_VALUE}>{isEmpty ? resolvedEmptyHint : placeholder}</SelectItem>
-            {options.map((opt) => (
-              <SelectItem key={opt.id} value={opt.id} disabled={opt.disabled}>
-                {opt.label}
-              </SelectItem>
-            ))}
-          </>
-        )}
-      </SelectContent>
-    </Select>
+      {error ? (
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
+          <span className="text-destructive">{t('ruleSelect.loadFailed')}</span>
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              onOpenRefresh?.()
+            }}
+            className="rounded-md border border-border px-1.5 py-0.5 transition-colors hover:bg-muted/60"
+          >
+            {t('common:action.retry')}
+          </button>
+        </div>
+      ) : undefined}
+    </Dropdown>
   )
 }

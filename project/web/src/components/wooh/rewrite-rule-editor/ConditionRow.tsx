@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { Checkbox } from '@/components/wooh/checkbox'
 import { AppIcon } from '@/components/wooh/AppIcon'
 import { COND_OPS, SCOPE_OPTIONS } from './modes'
@@ -25,42 +25,26 @@ export function ConditionRow({ index, condition, onChange, onRemove, canRemove }
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex items-center gap-2">
           <span className="inline-block w-4 shrink-0 text-center text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-          <Select
+          <Dropdown
             value={condition.scope}
             onValueChange={(v) => onChange({ ...condition, scope: v as typeof condition.scope })}
-          >
-            <SelectTrigger className="h-7 w-[130px] shrink-0" size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {SCOPE_OPTIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            size="sm"
+            className="w-[130px] shrink-0"
+            options={SCOPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
           <Input
             className="h-7 min-w-0 flex-1 font-mono text-xs"
             value={condition.path}
             onChange={(e) => onChange({ ...condition, path: e.target.value })}
             placeholder={condition.scope === 'header' ? t('path.headerPlaceholder') : t('path.gjsonPlaceholder')}
           />
-          <Select
+          <Dropdown
             value={condition.op}
-            onValueChange={(v) => onChange({ ...condition, op: v })}
-          >
-            <SelectTrigger className="h-7 w-[130px] shrink-0" size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {COND_OPS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            onValueChange={(v) => onChange({ ...condition, op: v as typeof condition.op })}
+            size="sm"
+            className="w-[130px] shrink-0"
+            options={COND_OPS.map((o) => ({ value: o.value, label: o.label }))}
+          />
         </div>
         <div className={`flex items-center gap-2 ${FIELDS_LEFT_OFFSET}`}>
           <ConventionValueInput

@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/hapiy/hapiy/internal/model"
 	"github.com/hapiy/hapiy/internal/service"
-	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
@@ -83,6 +83,21 @@ func ListLogs(db *gorm.DB) gin.HandlerFunc {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
+		// The log writer batches inserts every few seconds. When the monitor
+		// clicks a just-finished active request and asks for its row by
+		// request_id, flush pending entries first so the detail dialog opens
+		// right away instead of waiting for the next batch tick.
+		if len(logs) == 0 && c.Query("request_id") != "" {
+			if writer := service.Logs(); writer != nil {
+				writer.Flush()
+				if err := db.Order("created_at DESC").
+					Where("request_id = ?", c.Query("request_id")).
+					Limit(limit).Offset(offset).Find(&logs).Error; err != nil {
+					c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+					return
+				}
+			}
+		}
 
 		c.JSON(http.StatusOK, gin.H{
 			"data":  logs,
@@ -157,15 +172,15 @@ func GetLogStats(db *gorm.DB) gin.HandlerFunc {
 
 		if fromStr != "" || toStr != "" {
 			query := db.Model(&model.UsageStat{}).
-				Select("COALESCE(SUM(total_requests), 0) AS total_requests, "+
-					"COALESCE(SUM(success_count), 0) AS success_count, "+
-					"COALESCE(SUM(failed_count), 0) AS failed_count, "+
-					"COALESCE(SUM(interrupted_count), 0) AS interrupted_count, "+
-					"COALESCE(SUM(total_tokens), 0) AS total_tokens, "+
-					"COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "+
-					"COALESCE(SUM(total_cost), 0) AS total_cost, "+
-					"COALESCE(SUM(cache_hit_tokens), 0) AS cache_hit_tokens, "+
-					"COALESCE(SUM(cache_miss_tokens), 0) AS cache_miss_tokens, "+
+				Select("COALESCE(SUM(total_requests), 0) AS total_requests, " +
+					"COALESCE(SUM(success_count), 0) AS success_count, " +
+					"COALESCE(SUM(failed_count), 0) AS failed_count, " +
+					"COALESCE(SUM(interrupted_count), 0) AS interrupted_count, " +
+					"COALESCE(SUM(total_tokens), 0) AS total_tokens, " +
+					"COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, " +
+					"COALESCE(SUM(total_cost), 0) AS total_cost, " +
+					"COALESCE(SUM(cache_hit_tokens), 0) AS cache_hit_tokens, " +
+					"COALESCE(SUM(cache_miss_tokens), 0) AS cache_miss_tokens, " +
 					"COALESCE(SUM(total_use_time_ms), 0) AS total_use_time_ms")
 			if fromStr != "" {
 				from, err := time.Parse(time.RFC3339, fromStr)

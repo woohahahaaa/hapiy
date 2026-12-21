@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/lib/utils'
 import { AppIcon } from '@/components/wooh/AppIcon'
-import { Checkbox } from '@/components/wooh/checkbox'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RemovableTag } from '@/components/wooh/tag'
 import {
   Dialog,
@@ -145,20 +142,31 @@ export function SwitchConfigDialog({ open, onOpenChange, name, config, providers
 
           {/* ── 筛选维度：供应商 / 模型 二选一 + 多选下拉 ── */}
           <div className="flex flex-col gap-1.5">
-            <Select value={mode} onValueChange={(v) => setMode(v as SwitchFilterMode)}>
-              <SelectTrigger className="h-7 w-fit self-start" size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="provider">{t('switch.modeProvider')}</SelectItem>
-                  <SelectItem value="model">{t('switch.modeModel')}</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <Dropdown
+              value={mode}
+              onValueChange={(v) => setMode(v as SwitchFilterMode)}
+              size="sm"
+              className="w-fit self-start"
+              options={[
+                { value: 'provider', label: t('switch.modeProvider') },
+                { value: 'model', label: t('switch.modeModel') },
+              ]}
+            />
             <div className="min-w-0">
-              <Popover>
-                <PopoverTrigger asChild>
+              <Dropdown
+                multiple
+                value={[...selected]}
+                onValueChange={(next) => {
+                  const setter = mode === 'provider' ? setSelectedProviders : setSelectedModels
+                  setter(new Set(next))
+                }}
+                options={options.map((o) => ({ value: o.id, label: o.name }))}
+                emptyText={mode === 'provider' ? t('switch.noProviders') : t('switch.noModels')}
+                align="start"
+                className="min-h-8 w-full py-0"
+                contentClassName="w-(--radix-popover-trigger-width)"
+                listClassName="max-h-[55vh]"
+                trigger={
                   <button
                     type="button"
                     className="flex min-h-8 w-full items-center gap-1.5 rounded-lg border border-border bg-transparent px-2.5 py-2 text-xs outline-none select-none transition-colors focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 hover:bg-muted/40"
@@ -181,42 +189,8 @@ export function SwitchConfigDialog({ open, onOpenChange, name, config, providers
                     </span>
                     <AppIcon name="expand_more" size={16} className="shrink-0 text-muted-foreground" />
                   </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="start"
-                  className="max-h-[55vh] w-[--radix-popover-trigger-width] overflow-auto p-0"
-                >
-                  <ul role="listbox" aria-multiselectable="true">
-                    {options.map((o) => {
-                      const checked = selected.has(o.id)
-                      return (
-                        <li key={o.id}>
-                          <button
-                            type="button"
-                            onClick={() => toggleOption(o.id)}
-                            role="option"
-                            aria-selected={checked}
-                            className={cn(
-                              'flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-xs select-none',
-                              checked ? 'bg-muted/60' : 'hover:bg-muted/40',
-                            )}
-                          >
-                            <Checkbox checked={checked} aria-hidden tabIndex={-1} className="pointer-events-none" />
-                            <span className="min-w-0 flex-1">
-                              <span className={cn('truncate', checked && 'font-medium')}>{o.name}</span>
-                            </span>
-                          </button>
-                        </li>
-                      )
-                    })}
-                    {options.length === 0 && (
-                      <li className="px-2.5 py-2 text-xs text-muted-foreground">
-                        {mode === 'provider' ? t('switch.noProviders') : t('switch.noModels')}
-                      </li>
-                    )}
-                  </ul>
-                </PopoverContent>
-              </Popover>
+                }
+              />
             </div>
           </div>
 
@@ -227,17 +201,15 @@ export function SwitchConfigDialog({ open, onOpenChange, name, config, providers
                 {t('switch.conditions')}
               </span>
               <div className="flex items-center gap-1.5">
-                <Select value={conditionLogic} onValueChange={(v) => setConditionLogic(v as 'AND' | 'OR')}>
-                  <SelectTrigger className="h-6 w-[140px]" size="sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="AND">{t('switch.logicAnd')}</SelectItem>
-                      <SelectItem value="OR">{t('switch.logicOr')}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                <Dropdown
+                  value={conditionLogic}
+                  onValueChange={(v) => setConditionLogic(v as 'AND' | 'OR')}
+                  className="h-6 w-[140px]"
+                  options={[
+                    { value: 'AND', label: t('switch.logicAnd') },
+                    { value: 'OR', label: t('switch.logicOr') },
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={addCondition}

@@ -6,14 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import {
   Dialog,
   DialogContent,
@@ -193,44 +186,24 @@ export function ThemeSettingsPage() {
                 <div className="grid max-w-xl gap-6 sm:grid-cols-2">
                   <div className="flex flex-col gap-2">
                     <div className="text-sm font-medium">{t('theme.darkLabel')}</div>
-                    <Select
+                    <Dropdown
                       value={store.darkId}
                       onValueChange={(v) => void handleSelect('dark', v)}
-                    >
-                      <SelectTrigger className="w-full" aria-label={t('theme.darkLabel')}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {rows.map((row) => (
-                            <SelectItem key={row.id} value={row.id}>
-                              {row.name}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                      className="w-full"
+                      ariaLabel={t('theme.darkLabel')}
+                      options={rows.map((row) => ({ value: row.id, label: row.name }))}
+                    />
                   </div>
 
                   <div className="flex flex-col gap-2">
                     <div className="text-sm font-medium">{t('theme.lightLabel')}</div>
-                    <Select
+                    <Dropdown
                       value={store.lightId}
                       onValueChange={(v) => void handleSelect('light', v)}
-                    >
-                      <SelectTrigger className="w-full" aria-label={t('theme.lightLabel')}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {rows.map((row) => (
-                            <SelectItem key={row.id} value={row.id}>
-                              {row.name}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                      className="w-full"
+                      ariaLabel={t('theme.lightLabel')}
+                      options={rows.map((row) => ({ value: row.id, label: row.name }))}
+                    />
                   </div>
                 </div>
               </CardContent>

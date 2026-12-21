@@ -29,7 +29,7 @@ export function UsageLogDetailDialog({ log, onOpenChange }: { readonly log: Usag
     <Dialog open={log !== null} onOpenChange={onOpenChange}>
       <DialogContent width="sm">
         <DialogHeader>
-          <DialogTitle>{t('detail.title', { id: log?.id ?? '' })}</DialogTitle>
+          <DialogTitle>{t('detail.title')}</DialogTitle>
         </DialogHeader>
         {log && <LogDetailFields log={log} />}
       </DialogContent>
@@ -52,6 +52,11 @@ function LogDetailFields({ log }: { log: UsageLog }) {
         <DetailRow className="col-span-2" label={t('columns.provider')} value={log.providerName || '-'} />
         <DetailRow className="col-span-2" label={t('columns.model')} value={log.modelName || '-'} />
         <DetailRow className="col-span-2" label={t('columns.source')} value={log.source.replace(/^__/, '') || '-'} />
+        <DetailRow
+          className="col-span-2"
+          label={t('detail.sourceIp')}
+          value={log.ip ? log.ip.replace(/^::ffff:/i, '').replace(/^::1$/, '127.0.0.1') : '-'}
+        />
         <div className="col-span-2 flex items-baseline gap-2">
           <span className="shrink-0 min-w-[4rem] text-muted-foreground/60">{t('detail.downstreamUrl')}</span>
           <span className="break-all font-mono leading-relaxed">{log.downstreamUrl || '-'}</span>

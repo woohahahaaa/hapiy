@@ -75,8 +75,17 @@ type ActiveRequest struct {
 	Stage         string     `json:"stage"`
 	ChunkCount    int64      `json:"chunk_count"`
 	BytesReceived int64      `json:"bytes_received"`
-	PathNodeIds   []string   `json:"path_node_ids"`
-	AffinityReuse string     `json:"affinity_reuse"`
+	// Token usage is filled in as soon as the upstream reports it (live
+	// streams that carry usage mid-stream, or the final response usage) and
+	// stays on the entry after the request ends so the retention window can
+	// still show tokens and speed.
+	PromptTokens     int      `json:"prompt_tokens"`
+	CompletionTokens int      `json:"completion_tokens"`
+	TotalTokens      int      `json:"total_tokens"`
+	CacheWriteTokens int      `json:"cache_write_tokens"`
+	CacheReadTokens  int      `json:"cache_read_tokens"`
+	PathNodeIds      []string `json:"path_node_ids"`
+	AffinityReuse    string   `json:"affinity_reuse"`
 }
 
 var globalMetrics = NewMetrics()
@@ -187,6 +196,30 @@ func (m *Metrics) UpdateActiveRequestProgress(requestID, stage string, chunks, b
 	req.Stage = stage
 	req.ChunkCount = chunks
 	req.BytesReceived = bytesReceived
+	m.activeEntries.Store(requestID, &req)
+}
+
+// UpdateActiveRequestUsage records token usage on an in-flight request entry.
+// The relay handler calls it when a streamed response yields usage before the
+// request ends and again with the final usage; finished entries are left
+// alone because EndRequest has already kept the values copied in.
+func (m *Metrics) UpdateActiveRequestUsage(requestID string, promptTokens, completionTokens, cacheWriteTokens, cacheReadTokens int) {
+	if requestID == "" {
+		return
+	}
+	v, ok := m.activeEntries.Load(requestID)
+	if !ok {
+		return
+	}
+	req := *v.(*ActiveRequest)
+	if req.EndTime != nil {
+		return
+	}
+	req.PromptTokens = promptTokens
+	req.CompletionTokens = completionTokens
+	req.TotalTokens = promptTokens + completionTokens
+	req.CacheWriteTokens = cacheWriteTokens
+	req.CacheReadTokens = cacheReadTokens
 	m.activeEntries.Store(requestID, &req)
 }
 

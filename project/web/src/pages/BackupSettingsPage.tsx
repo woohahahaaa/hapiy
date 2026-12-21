@@ -6,14 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/wooh/checkbox'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import {
   Dialog,
   DialogContent,
@@ -384,23 +377,16 @@ export function BackupSettingsPage() {
                       <div className="flex flex-col gap-2">
                         <div className="text-sm font-medium">{t('backup.frequencyLabel')}</div>
                         <div>
-                          <Select
+                          <Dropdown
                             value={frequency}
                             onValueChange={(v) => setFrequency(v as BackupFrequency)}
-                          >
-                            <SelectTrigger className="w-40" aria-label={t('backup.frequencyLabel')}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectGroup>
-                                {FREQUENCIES.map((value) => (
-                                  <SelectItem key={value} value={value}>
-                                    {t(FREQUENCY_LABEL[value])}
-                                  </SelectItem>
-                                ))}
-                              </SelectGroup>
-                            </SelectContent>
-                          </Select>
+                            className="w-40"
+                            ariaLabel={t('backup.frequencyLabel')}
+                            options={FREQUENCIES.map((value) => ({
+                              value,
+                              label: t(FREQUENCY_LABEL[value]),
+                            }))}
+                          />
                         </div>
                         <p className="text-xs text-muted-foreground">{t('backup.noChangeHint')}</p>
                       </div>

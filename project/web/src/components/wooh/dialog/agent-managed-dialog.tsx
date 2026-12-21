@@ -1,7 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppIcon } from '@/components/wooh/AppIcon'
-import { Checkbox } from '@/components/wooh/checkbox'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,18 +11,7 @@ import {
 } from '@/components/wooh/dialog'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { toast } from '@/components/ui/toast'
 import { RemovableTag } from '@/components/wooh/tag'
 import { dashboardApi, type AgentConfigFile, type EndpointRuleMap, type ManagedAgentGroup, type ManagedProviderOption, type ManagedProviderView, type Token } from '@/lib/dashboard-api'
@@ -604,28 +592,33 @@ export function ManagedProviderDialog({
                     {t('managedDialog.apiKeyLabel')}
                     <span className="ml-1 font-normal text-muted-foreground">{t('managedDialog.apiKeyRequiredSuffix')}</span>
                   </FieldLabel>
-                  <Select value={apiKey} onValueChange={handleApiKeyChange}>
-                    <SelectTrigger className="h-9 w-full text-xs">
-                      <SelectValue placeholder={t('managedDialog.apiKeyPlaceholder')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {tokens.length === 0 ? (
-                        <>
-                          <SelectItem value="__none__" disabled>{t('managedDialog.noKey')}</SelectItem>
-                          <SelectItem value={CREATE_TOKEN_SENTINEL} disabled={creatingToken}>
-                            {creatingToken ? t('managedDialog.creatingToken') : t('managedDialog.createToken')}
-                          </SelectItem>
-                        </>
-                      ) : (
-                        tokens.map((token) => (
-                          <SelectItem key={token.id} value={token.key}>
-                            {token.name}
-                            {!token.status && t('managedDialog.tokenDisabled')}
-                          </SelectItem>
-                        ))
-                      )}
-                    </SelectContent>
-                  </Select>
+                  <Dropdown
+                    value={apiKey}
+                    onValueChange={handleApiKeyChange}
+                    className="h-9 w-full text-xs"
+                    placeholder={t('managedDialog.apiKeyPlaceholder')}
+                    options={
+                      tokens.length === 0
+                        ? [
+                            { value: '__none__', label: t('managedDialog.noKey'), disabled: true },
+                            {
+                              value: CREATE_TOKEN_SENTINEL,
+                              label: creatingToken ? t('managedDialog.creatingToken') : t('managedDialog.createToken'),
+                              disabled: creatingToken,
+                            },
+                          ]
+                        : tokens.map((token) => ({
+                            value: token.key,
+                            label: (
+                              <>
+                                {token.name}
+                                {!token.status ? t('managedDialog.tokenDisabled') : ''}
+                              </>
+                            ),
+                            searchText: token.name,
+                          }))
+                    }
+                  />
                   <p className="text-xs text-muted-foreground">
                     {t('managedDialog.apiKeyHint')}
                   </p>
@@ -731,23 +724,18 @@ export function ManagedProviderDialog({
                                         ) : (
                                           <div className="min-w-0 space-y-1">
                                             {g.declaredEndpoints.length > 0 ? (
-                                              <Select
+                                              <Dropdown
                                                 value={endpointOf(g)}
-                                                onValueChange={(v) =>
-                                                  setEndpointByEndpoint((prev) => ({ ...prev, [endpointKeyOf(g)]: v }))
+                                                onValueChange={(value) =>
+                                                  setEndpointByEndpoint((prev) => ({ ...prev, [endpointKeyOf(g)]: value }))
                                                 }
-                                              >
-                                                <SelectTrigger className="h-7 w-full font-mono text-xs">
-                                                  <SelectValue />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                  {g.declaredEndpoints.map((ep) => (
-                                                    <SelectItem key={ep} value={ep} className="font-mono text-xs">
-                                                      {ep}
-                                                    </SelectItem>
-                                                  ))}
-                                                </SelectContent>
-                                              </Select>
+                                                className="h-7 w-full font-mono text-xs"
+                                                options={g.declaredEndpoints.map((ep) => ({
+                                                  value: ep,
+                                                  label: ep,
+                                                  className: 'font-mono text-xs',
+                                                }))}
+                                              />
                                             ) : (
                                               <span className="block truncate font-mono" title={endpointOf(g)}>{endpointOf(g)}</span>
                                             )}
@@ -785,45 +773,54 @@ export function ManagedProviderDialog({
                                           <span className="block truncate font-mono" title={m}>{m}</span>
                                         </td>
                                         <td className="w-[36%] px-2 py-1.5">
-                                          <Select
+                                          <Dropdown
                                             value={storedSourceOf(sourceByEndpoint, g, m) ?? ''}
-                                            onValueChange={(v) =>
+                                            onValueChange={(value) =>
                                               setSourceByEndpoint((prev) => ({
                                                 ...prev,
-                                                [endpointOf(g)]: { ...(prev[endpointOf(g)] ?? {}), [m]: v },
+                                                [endpointOf(g)]: { ...(prev[endpointOf(g)] ?? {}), [m]: value },
                                               }))
                                             }
                                             disabled={snapshot === null}
-                                          >
-                                            <SelectTrigger className="h-7 w-full text-xs">
-                                              <SelectValue placeholder={snapshot === null ? (snapshotFailed ? t('managedDialog.modelsDevUnavailable') : t('common:state.loading')) : t('managedDialog.referencePlaceholder')} />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                              {snapshot !== null && (
-                                                <>
-                                                  <SelectItem value="">{t('managedDialog.noSync')}</SelectItem>
-                                                  {(() => {
-                                                    const stored = storedSourceOf(sourceByEndpoint, g, m) ?? ''
-                                                    const candidates = providersByModel.get(m) ?? []
-                                                    if (stored === '' || candidates.some((p) => p.providerName === stored)) return null
-                                                    // 存值可能是历史 models.dev providerId：能解析出名称就显示名称。
-                                                    const resolved = snapshot.find((r) => r.providerId === stored)?.providerName
-                                                    const raw = resolved ?? stored
-                                                    return (
-                                                      <SelectItem value={stored}>
-                                                        {raw.length > 14 ? `${raw.slice(0, 8)}…${t('managedDialog.staleSuffix')}` : `${raw}${t('managedDialog.staleSuffix')}`}
-                                                      </SelectItem>
-                                                    )
-                                                  })()}
-                                                  {(providersByModel.get(m) ?? []).map((p) => (
-                                                    <SelectItem key={p.providerId} value={p.providerName}>
-                                                      {p.providerName}{isModelsDevLab(m, p.providerId) ? t('managedDialog.officialSuffix') : ''}
-                                                    </SelectItem>
-                                                  ))}
-                                                </>
-                                              )}
-                                            </SelectContent>
-                                          </Select>
+                                            className="h-7 w-full text-xs"
+                                            placeholder={
+                                              snapshot === null
+                                                ? snapshotFailed
+                                                  ? t('managedDialog.modelsDevUnavailable')
+                                                  : t('common:state.loading')
+                                                : t('managedDialog.referencePlaceholder')
+                                            }
+                                            options={
+                                              snapshot === null
+                                                ? []
+                                                : [
+                                                    { value: '', label: t('managedDialog.noSync') },
+                                                    ...(() => {
+                                                      const stored = storedSourceOf(sourceByEndpoint, g, m) ?? ''
+                                                      const candidates = providersByModel.get(m) ?? []
+                                                      if (stored === '' || candidates.some((p) => p.providerName === stored)) return []
+                                                      // 存值可能是历史 models.dev providerId：能解析出名称就显示名称。
+                                                      const resolved = snapshot.find((r) => r.providerId === stored)?.providerName
+                                                      const raw = resolved ?? stored
+                                                      return [
+                                                        {
+                                                          value: stored,
+                                                          label:
+                                                            raw.length > 14
+                                                              ? `${raw.slice(0, 8)}…${t('managedDialog.staleSuffix')}`
+                                                              : `${raw}${t('managedDialog.staleSuffix')}`,
+                                                          searchText: raw,
+                                                        },
+                                                      ]
+                                                    })(),
+                                                    ...(providersByModel.get(m) ?? []).map((p) => ({
+                                                      value: p.providerName,
+                                                      label: `${p.providerName}${isModelsDevLab(m, p.providerId) ? t('managedDialog.officialSuffix') : ''}`,
+                                                      searchText: p.providerName,
+                                                    })),
+                                                  ]
+                                            }
+                                          />
                                         </td>
                                       </>
                                     ) : (
@@ -882,8 +879,32 @@ function ProviderMultiSelect({
   const checkedOptions = options.filter((o) => checked.has(o.id))
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
+    <Dropdown
+      multiple
+      value={checkedOptions.map((o) => o.id)}
+      onValueChange={(next) => {
+        const nextSet = new Set(next)
+        for (const o of options) {
+          if (checked.has(o.id) !== nextSet.has(o.id)) {
+            onToggle(o.id)
+            break
+          }
+        }
+      }}
+      loading={loading}
+      loadingText={t('managedDialog.loadingProviders')}
+      align="start"
+      contentClassName="w-(--radix-popover-trigger-width)"
+      listClassName="max-h-[55vh]"
+      options={options.map((opt) => ({
+        value: opt.id,
+        label: opt.name,
+        searchText: opt.name,
+        disabled: !opt.status,
+        description: !opt.status ? t('managedDialog.providerDisabled') : undefined,
+        trailing: t('managedDialog.providerMeta', { models: opt.modelCount, endpoints: opt.endpointCount }),
+      }))}
+      trigger={
         <button
           type="button"
           className="flex min-h-8 w-full items-center gap-1.5 rounded-lg border border-border bg-transparent px-2.5 py-2 text-xs outline-none select-none transition-colors focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 hover:bg-muted/40"
@@ -910,55 +931,7 @@ function ProviderMultiSelect({
             className="shrink-0 text-muted-foreground"
           />
         </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="max-h-[55vh] w-[--radix-popover-trigger-width] overflow-auto p-0"
-      >
-        {loading ? (
-          <p className="px-2.5 py-2 text-xs text-muted-foreground">{t('managedDialog.loadingProviders')}</p>
-        ) : (
-          <ul role="listbox" aria-multiselectable="true">
-            {options.map((opt) => {
-              const selected = checked.has(opt.id)
-              const disabled = !opt.status
-              return (
-                <li key={opt.id}>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => onToggle(opt.id)}
-                    role="option"
-                    aria-selected={selected}
-                    className={
-                      'flex w-full items-center gap-2.5 px-2.5 py-2 text-left text-xs select-none ' +
-                      (disabled
-                        ? 'cursor-not-allowed opacity-40'
-                        : selected
-                          ? 'bg-muted/60'
-                          : 'hover:bg-muted/40')
-                    }
-                  >
-                    <Checkbox
-                      checked={selected}
-                      aria-hidden
-                      tabIndex={-1}
-                      className="pointer-events-none"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className={'truncate ' + (selected ? 'font-medium' : '')}>{opt.name}</span>
-                      {disabled && <span className="ml-1 text-muted-foreground">{t('managedDialog.providerDisabled')}</span>}
-                    </span>
-                    <span className="shrink-0 text-muted-foreground">
-                      {t('managedDialog.providerMeta', { models: opt.modelCount, endpoints: opt.endpointCount })}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </PopoverContent>
-    </Popover>
+      }
+    />
   )
 }

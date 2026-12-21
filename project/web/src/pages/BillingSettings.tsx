@@ -5,14 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/wooh/checkbox'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import {
   Dialog,
   DialogContent,
@@ -216,17 +209,16 @@ export function BillingSettings() {
             <div className="flex flex-col gap-5">
               <div className="grid gap-1.5 text-sm">
                 <span>{t('billing.currencyLabel')}</span>
-                <Select value={currency} onValueChange={(v) => setCurrency(v as BillingCurrency)}>
-                  <SelectTrigger className="w-52">
-                    <SelectValue placeholder={t('billing.currencyPlaceholder')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      <SelectItem value="CNY">{t('billing.currencyCny')}</SelectItem>
-                      <SelectItem value="USD">{t('billing.currencyUsd')}</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                <Dropdown
+                  value={currency}
+                  onValueChange={(v) => setCurrency(v as BillingCurrency)}
+                  className="w-52"
+                  placeholder={t('billing.currencyPlaceholder')}
+                  options={[
+                    { value: 'CNY', label: t('billing.currencyCny') },
+                    { value: 'USD', label: t('billing.currencyUsd') },
+                  ]}
+                />
                 <p className="text-xs text-muted-foreground">
                   {t('billing.currencyHint')}
                 </p>

@@ -14,12 +14,7 @@ import {
   DialogScrollBody,
   DialogTitle,
 } from '@/components/wooh/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { toast } from '@/components/ui/toast'
 import { i18n } from '@/i18n/i18n'
 import { dashboardApi } from '@/lib/dashboard-api'
@@ -1899,8 +1894,17 @@ function RowMenu({
   onSelect: (key: string) => void
 }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <Dropdown
+      align="end"
+      selectionIndicator="none"
+      onValueChange={onSelect}
+      options={items.map((it) => ({
+        value: it.key,
+        label: it.label,
+        icon: <AppIcon name={it.icon} size={12} />,
+        className: it.destructive ? 'text-destructive' : undefined,
+      }))}
+      trigger={
         <Button
           type="button"
           variant="ghost"
@@ -1910,20 +1914,8 @@ function RowMenu({
         >
           <AppIcon name="more_horiz" size={14} />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-        {items.map((it) => (
-          <DropdownMenuItem
-            key={it.key}
-            variant={it.destructive ? 'destructive' : 'default'}
-            onSelect={() => onSelect(it.key)}
-          >
-            <AppIcon name={it.icon} size={12} />
-            {it.label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      }
+    />
   )
 }
 

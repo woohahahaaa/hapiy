@@ -14,14 +14,7 @@ import {
   DialogTitle,
 } from '@/components/wooh/dialog'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { usePersistedState } from '@/hooks/use-persisted-state'
 import {
   dashboardApi,
@@ -378,87 +371,77 @@ export function LogCapturePage() {
                   setDateRange(range)
                 }}
               />
-              <Select value={prefixFilter} onValueChange={setPrefixFilter}>
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.folder')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allFolders')}</SelectItem>
-                    {prefixOptions.map((p) => (
-                      <SelectItem key={p} value={p}>{p}</SelectItem>
-                    ))}
-                    {isStaleOption(prefixFilter, prefixOptions) && (
-                      <SelectItem value={prefixFilter}>{prefixFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select value={sourceFilter} onValueChange={setSourceFilter}>
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.source')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allSources')}</SelectItem>
-                    <SelectItem value={LOG_SOURCE_UNMARKED}>{t('filters.unmarkedSource')}</SelectItem>
-                    {sourceOptions.map((s) => (
-                      <SelectItem key={s} value={s}>{s.replace(/^__/, '')}</SelectItem>
-                    ))}
-                    {isStaleOption(sourceFilter, sourceOptions) && (
-                      <SelectItem value={sourceFilter}>{sourceFilter.replace(/^__/, '')}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select value={tokenFilter} onValueChange={setTokenFilter}>
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.token')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allTokens')}</SelectItem>
-                    {tokenOptions.map((t) => (
-                      <SelectItem key={t} value={t}>{t}</SelectItem>
-                    ))}
-                    {isStaleOption(tokenFilter, tokenOptions) && (
-                      <SelectItem value={tokenFilter}>{tokenFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select value={providerFilter} onValueChange={setProviderFilter}>
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.provider')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allProviders')}</SelectItem>
-                    {providerOptions.map((p) => (
-                      <SelectItem key={p} value={p}>{p}</SelectItem>
-                    ))}
-                    {isStaleOption(providerFilter, providerOptions) && (
-                      <SelectItem value={providerFilter}>{providerFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select value={modelFilter} onValueChange={setModelFilter}>
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.model')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allModels')}</SelectItem>
-                    {modelOptions.map((m) => (
-                      <SelectItem key={m} value={m}>{m}</SelectItem>
-                    ))}
-                    {isStaleOption(modelFilter, modelOptions) && (
-                      <SelectItem value={modelFilter}>{modelFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <Dropdown
+                value={prefixFilter}
+                onValueChange={setPrefixFilter}
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.folder')}
+                options={[
+                  { value: 'all', label: t('filters.allFolders') },
+                  ...prefixOptions.map((p) => ({ value: p, label: p })),
+                  ...(isStaleOption(prefixFilter, prefixOptions)
+                    ? [{ value: prefixFilter, label: prefixFilter }]
+                    : []),
+                ]}
+              />
+              <Dropdown
+                value={sourceFilter}
+                onValueChange={setSourceFilter}
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.source')}
+                options={[
+                  { value: 'all', label: t('filters.allSources') },
+                  { value: LOG_SOURCE_UNMARKED, label: t('filters.unmarkedSource') },
+                  ...sourceOptions.map((s) => ({ value: s, label: s.replace(/^__/, '') })),
+                  ...(isStaleOption(sourceFilter, sourceOptions)
+                    ? [{ value: sourceFilter, label: sourceFilter.replace(/^__/, '') }]
+                    : []),
+                ]}
+              />
+              <Dropdown
+                value={tokenFilter}
+                onValueChange={setTokenFilter}
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.token')}
+                options={[
+                  { value: 'all', label: t('filters.allTokens') },
+                  ...tokenOptions.map((token) => ({ value: token, label: token })),
+                  ...(isStaleOption(tokenFilter, tokenOptions)
+                    ? [{ value: tokenFilter, label: tokenFilter }]
+                    : []),
+                ]}
+              />
+              <Dropdown
+                value={providerFilter}
+                onValueChange={setProviderFilter}
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.provider')}
+                options={[
+                  { value: 'all', label: t('filters.allProviders') },
+                  ...providerOptions.map((p) => ({ value: p, label: p })),
+                  ...(isStaleOption(providerFilter, providerOptions)
+                    ? [{ value: providerFilter, label: providerFilter }]
+                    : []),
+                ]}
+              />
+              <Dropdown
+                value={modelFilter}
+                onValueChange={setModelFilter}
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.model')}
+                options={[
+                  { value: 'all', label: t('filters.allModels') },
+                  ...modelOptions.map((m) => ({ value: m, label: m })),
+                  ...(isStaleOption(modelFilter, modelOptions)
+                    ? [{ value: modelFilter, label: modelFilter }]
+                    : []),
+                ]}
+              />
               <Button
                 variant="outline"
                 size="sm"

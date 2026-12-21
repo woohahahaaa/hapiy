@@ -9,16 +9,14 @@ import { Checkbox } from '@/components/wooh/checkbox'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogScrollBody, DialogTitle } from '@/components/wooh/dialog'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { collectDeclaredEndpoints, normalizeEndpointPath, parseEndpointPaths, seedModelEndpointsFromProvider } from '@/lib/provider-endpoints'
 import { isRequestEntry } from '@/lib/flat-topology'
 import { joinModelListUrl, pickFetchModelKey } from '@/lib/provider-fetch'
 import { providerCopyInput, providerCopyName } from '@/lib/provider-copy'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Separator } from '@/components/ui/separator'
-import * as SelectPrimitive from '@radix-ui/react-select'
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/wooh/tooltip'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { toast } from '@/components/ui/toast'
 import { ConfirmDeleteDialog } from '@/pages/AgentConfigPage'
 import { useUIAction } from '@/lib/ui-actions'
@@ -1373,13 +1371,13 @@ function ProviderForm({ provider, draft, autoSave, onSave, isSaving, useKey, onU
                 {t('actions.bulkPrice')}
               </Button>
             </div>
+            {refSnapshotError && (
+              <p role="alert" className="text-xs text-destructive">{refSnapshotError}</p>
+            )}
             <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setForm((current) => ({ ...current, models: [...current.models, emptyProviderModel()] }))}>
               <AppIcon name="add" data-icon="inline-start" />{t('actions.addRow')}
             </Button>
           </div>
-          {refSnapshotError && (
-            <p role="alert" className="text-xs text-destructive">{refSnapshotError}</p>
-          )}
         </div>
       </Field>
         </FieldGroup>
@@ -1626,7 +1624,6 @@ function ModelPriceCell({
 }: ModelPriceCellProps) {
   const { t } = useTranslation('provider')
   const mode: PriceMode = model.referenceProvider !== null ? 'reference' : model.prices !== null ? 'prices' : 'unset'
-  const [modeOpen, setModeOpen] = useState(false)
   const modeLabels: Record<PriceMode, string> = {
     prices: t('price.modePrices'),
     reference: t('price.modeReference'),
@@ -1666,23 +1663,19 @@ function ModelPriceCell({
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <Popover open={modeOpen} onOpenChange={setModeOpen}>
-        <PopoverTrigger asChild>
-          <Button type="button" variant="ghost" size="sm" className="w-36 justify-start px-2 text-xs font-normal">
-            <span className="truncate">{modeLabels[mode]}</span>
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="flex w-48 flex-col gap-0.5 p-2">
-          {(['prices', 'reference', 'unset'] as const).map((value) => (
-            <Button key={value} type="button" variant="ghost" size="sm" className="justify-start font-normal" onClick={() => { setMode(value); setModeOpen(false) }}>
-              {modeLabels[value]}
-            </Button>
-          ))}
-          <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => { onApplyAll(mode); setModeOpen(false) }}>
-            {t('form.applyAll')}
-          </Button>
-        </PopoverContent>
-      </Popover>
+      <Dropdown
+        value={mode}
+        onValueChange={(next) => setMode(next as PriceMode)}
+        align="start"
+        className="w-36 px-2.5 text-xs"
+        contentClassName="w-48"
+        options={[
+          { value: 'prices', label: modeLabels.prices },
+          { value: 'reference', label: modeLabels.reference },
+          { value: 'unset', label: modeLabels.unset },
+        ]}
+        actions={[{ label: t('form.applyAll'), onClick: () => onApplyAll(mode) }]}
+      />
       {mode === 'prices' ? (
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {PRICE_FIELDS.map(({ key }) => (
@@ -1702,63 +1695,53 @@ function ModelPriceCell({
           className="flex min-w-0 flex-1 items-center gap-1.5"
           title={refTooltip || undefined}
         >
-          <Select
+          <Dropdown
             value={model.referenceProvider ?? '__none__'}
             disabled={snapshotLoading}
             onValueChange={(value) => {
               if (value !== '__none__') onPickReference(value)
             }}
-          >
-          <TooltipProvider delayDuration={200}>
-            <Tooltip>
-              <TooltipTrigger asChild onFocus={(event) => event.preventDefault()}>
-                <SelectTrigger
-                  className={`min-w-0 flex-1 overflow-hidden px-2 text-xs ${stale ? 'border-destructive ring-1 ring-destructive/30' : ''}`}
-                >
-                  <span className="sr-only">
-                    <SelectPrimitive.Value>
-                      {model.referenceProvider ?? ''}
-                    </SelectPrimitive.Value>
-                  </span>
-                  {model.referenceProvider === null || model.referenceProvider === '' ? (
-                    <span className="text-muted-foreground">{t('price.selectReference')}</span>
+            invalid={stale}
+            className="min-w-0 flex-1 overflow-hidden px-2 text-xs"
+            renderValue={() =>
+              model.referenceProvider === null || model.referenceProvider === '' ? (
+                <span className="text-muted-foreground">{t('price.selectReference')}</span>
+              ) : (
+                <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+                  <span className="min-w-[10px] shrink truncate">{model.referenceProvider}</span>
+                  {ref ? (
+                    <span className="shrink-0 text-muted-foreground tabular-nums">{num(ref.input)}·{num(ref.cacheWrite)}·{num(ref.cacheRead)}·{num(ref.output)}</span>
                   ) : (
-                    <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                      <span className="min-w-[10px] shrink truncate">{model.referenceProvider}</span>
-                      {ref ? (
-                        <span className="shrink-0 text-muted-foreground tabular-nums">{num(ref.input)}·{num(ref.cacheWrite)}·{num(ref.cacheRead)}·{num(ref.output)}</span>
-                      ) : (
-                        <span className="shrink-0 text-destructive">{t('price.noSnapshot')}</span>
-                      )}
-                    </span>
+                    <span className="shrink-0 text-destructive">{t('price.noSnapshot')}</span>
                   )}
-                </SelectTrigger>
-              </TooltipTrigger>
-              {refTooltip && (
-                <TooltipContent side="bottom" align="start" className="max-w-none flex-col items-start gap-0.5">
+                </span>
+              )
+            }
+            tooltip={
+              refTooltip ? (
+                <>
                   <span className="font-medium">{model.referenceProvider}</span>
                   {refTooltipLines.map((line) => (
                     <span key={line}>{line}</span>
                   ))}
-                </TooltipContent>
-              )}
-            </Tooltip>
-          </TooltipProvider>
-            <SelectContent>
-              {stale && model.referenceProvider !== null && model.referenceProvider.trim() !== '' && (
-                <SelectItem value={model.referenceProvider}>{t('price.stale')}</SelectItem>
-              )}
-              {snapshotLoading ? (
-                <SelectItem value="__none__" disabled>{t('common:state.loading')}</SelectItem>
-              ) : referenceCandidates.length === 0 ? (
-                <SelectItem value="__none__" disabled>{t('price.notFound')}</SelectItem>
-              ) : referenceCandidates.map((provider) => (
-                <SelectItem key={provider.providerId} value={provider.providerName}>
-                  {provider.providerName}{isModelsDevLab(model.model, provider.providerId) ? t('price.official') : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+                </>
+              ) : undefined
+            }
+            options={[
+              ...(stale && model.referenceProvider !== null && model.referenceProvider.trim() !== ''
+                ? [{ value: model.referenceProvider, label: t('price.stale') }]
+                : []),
+              ...(snapshotLoading
+                ? [{ value: '__none__', label: t('common:state.loading'), disabled: true }]
+                : referenceCandidates.length === 0
+                  ? [{ value: '__none__', label: t('price.notFound'), disabled: true }]
+                  : referenceCandidates.map((provider) => ({
+                      value: provider.providerName,
+                      label: `${provider.providerName}${isModelsDevLab(model.model, provider.providerId) ? t('price.official') : ''}`,
+                      searchText: provider.providerName,
+                    }))),
+            ]}
+          />
           <Input
             value={model.rate}
             onChange={(event) => onPatch({ rate: event.target.value })}

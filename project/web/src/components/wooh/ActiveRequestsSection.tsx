@@ -15,7 +15,7 @@ import {
 } from '@/components/wooh/dialog'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
 import { toast } from '@/components/ui/toast'
-import { sortActiveRequests } from '@/lib/active-requests'
+import { activeRequestSpeed, activeRequestTotalTokens, sortActiveRequests } from '@/lib/active-requests'
 import {
   dashboardApi,
   type UsageLog,
@@ -101,7 +101,12 @@ function formatDateTimeCell(value: unknown): { date: string; time: string } | nu
   }
 }
 
-function buildActiveRequestColumns(t: TFunction): ColumnDef<ActiveRequest>[] {
+type KillState = {
+  readonly killingId: string | null
+  readonly onKill: (row: ActiveRequest) => void
+}
+
+function buildActiveRequestColumns(t: TFunction, kill: KillState): ColumnDef<ActiveRequest>[] {
   return [
     {
       key: 'status',
@@ -111,6 +116,21 @@ function buildActiveRequestColumns(t: TFunction): ColumnDef<ActiveRequest>[] {
         const finished = row.endTime !== null
         return (
           <span className={finished ? formatOutcomeClass(row.outcome) : 'text-success'}>
+            {!finished && (
+              <button
+                type="button"
+                className="mr-1 cursor-pointer border-0 bg-transparent p-0 align-baseline text-destructive underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                style={{ fontSize: 'inherit', fontFamily: 'inherit', lineHeight: 'inherit' }}
+                disabled={kill.killingId !== null}
+                title={kill.killingId === row.requestId ? t('monitor.kill.killing') : t('monitor.kill.tooltip')}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  kill.onKill(row)
+                }}
+              >
+                {t('monitor.kill.button')}
+              </button>
+            )}
             {finished ? formatOutcome(row.outcome, t) : formatActiveStage(row, t)}
           </span>
         )
@@ -147,6 +167,23 @@ function buildActiveRequestColumns(t: TFunction): ColumnDef<ActiveRequest>[] {
       },
     },
     { key: 'stream', label: t('columns.stream'), defaultWidth: { kind: 'percent', value: 5 }, accessor: (row) => (row.stream ? 'SSE' : null) },
+    {
+      key: 'tokens',
+      label: t('columns.tokens'),
+      defaultWidth: { kind: 'percent', value: 14 },
+      defaultAlign: 'right',
+      accessor: (row) => {
+        if (activeRequestTotalTokens(row) <= 0) return null
+        return t('monitor.active.tokensSummary', { input: row.promptTokens, output: row.completionTokens })
+      },
+    },
+    {
+      key: 'speed',
+      label: t('columns.speed'),
+      defaultWidth: { kind: 'percent', value: 8 },
+      defaultAlign: 'right',
+      accessor: (row) => activeRequestSpeed(row),
+    },
     {
       key: 'elapsedMs',
       label: t('columns.latency'),
@@ -248,32 +285,13 @@ export function ActiveRequestsSection() {
     }
   }, [killingId, fetchActive, t])
 
-  const columns = useMemo<ColumnDef<ActiveRequest>[]>(() => [
-    ...buildActiveRequestColumns(t),
-    {
-      key: 'actions',
-      label: t('columns.operation'),
-      defaultWidth: { kind: 'pixel', value: 90 },
-      defaultAlign: 'right',
-      showEmptyPlaceholder: false,
-      render: (_, row) =>
-        row.endTime !== null ? null : (
-          <Button
-            variant="destructive"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            disabled={killingId !== null}
-            title={t('monitor.kill.tooltip')}
-            onClick={(event) => {
-              event.stopPropagation()
-              void handleKill(row)
-            }}
-          >
-            {killingId === row.requestId ? t('monitor.kill.killing') : t('monitor.kill.button')}
-          </Button>
-        ),
-    },
-  ], [killingId, handleKill, t])
+  const columns = useMemo<ColumnDef<ActiveRequest>[]>(
+    () => buildActiveRequestColumns(t, {
+      killingId,
+      onKill: (row) => { void handleKill(row) },
+    }),
+    [killingId, handleKill, t],
+  )
 
   const handleOpenDialog = () => {
     setDraft(config?.retentionMinutes ?? 5)

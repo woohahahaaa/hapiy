@@ -10,13 +10,7 @@ import {
   DialogScrollBody,
   DialogTitle,
 } from '@/components/wooh/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { toast } from '@/components/ui/toast'
 import { dashboardApi } from '@/lib/dashboard-api'
 import { filterValues } from '@/lib/agent-model-info'
@@ -640,31 +634,31 @@ export function AgentModelInfoMatchDialog({
                                   <div className="pl-2 text-[10px] text-muted-foreground">{t('match.modelLevel')}</div>
                                 </td>
                                 <td className="border-l border-border px-3 py-2 align-top">
-                                  <Select
+                                  <Dropdown
                                     value={supplier}
-                                    onValueChange={(v) => {
-                                      const next = { ...supplierByModelId, [m.id]: v }
+                                    onValueChange={(value) => {
+                                      const next = { ...supplierByModelId, [m.id]: value }
                                       setSupplierByModelId(next)
                                       void persistSources(next)
                                     }}
                                     disabled={snapshot === null}
-                                  >
-                                    <SelectTrigger className="h-7 w-full text-xs">
-                                      <SelectValue placeholder={snapshot === null ? t('common:state.loading') : t('match.selectSupplier')} />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {snapshot !== null && (
-                                        <>
-                                          <SelectItem value="">{t('match.dontSync')}</SelectItem>
-                                          {providersForModel(snapshot, m.id).map((x) => (
-                                            <SelectItem key={x.providerId} value={x.providerName}>
-                                              {x.providerName}{isModelsDevLab(m.id, x.providerId) ? t('match.officialSuffix') : ''}
-                                            </SelectItem>
-                                          ))}
-                                        </>
-                                      )}
-                                    </SelectContent>
-                                  </Select>
+                                    className="h-7 w-full text-xs"
+                                    placeholder={
+                                      snapshot === null ? t('common:state.loading') : t('match.selectSupplier')
+                                    }
+                                    options={
+                                      snapshot === null
+                                        ? []
+                                        : [
+                                            { value: '', label: t('match.dontSync') },
+                                            ...providersForModel(snapshot, m.id).map((x) => ({
+                                              value: x.providerName,
+                                              label: `${x.providerName}${isModelsDevLab(m.id, x.providerId) ? t('match.officialSuffix') : ''}`,
+                                              searchText: x.providerName,
+                                            })),
+                                          ]
+                                    }
+                                  />
                                 </td>
                                 <td className="border-l border-border px-3 py-2 align-top">
                                   {!source ? (

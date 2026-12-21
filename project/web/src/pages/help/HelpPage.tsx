@@ -14,13 +14,7 @@ import remarkGfm from "remark-gfm"
 import { useTranslation } from "react-i18next"
 import { AppIcon } from "@/components/wooh/AppIcon"
 import { ModeToggle } from "@/components/wooh/ModeToggle"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
+import { Dropdown } from "@/components/wooh/dropdown"
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import helpZh from "./help.md?raw"
@@ -426,22 +420,19 @@ export function HelpPage() {
         {/* 小屏目录：下拉跳转 */}
         <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-2 lg:hidden">
           <span className="shrink-0 text-xs text-muted-foreground">{t("toc")}</span>
-          <Select value={activeId} onValueChange={scrollTo}>
-            <SelectTrigger size="sm" className="min-w-0 flex-1">
-              <SelectValue placeholder={t("selectSection")} />
-            </SelectTrigger>
-            <SelectContent className="max-h-80">
-              {sections.map((item) => (
-                <SelectItem
-                  key={item.id}
-                  value={item.id}
-                  className={cn("text-xs", item.level === 3 && "pl-6")}
-                >
-                  {item.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <Dropdown
+            value={activeId}
+            onValueChange={scrollTo}
+            size="sm"
+            className="min-w-0 flex-1"
+            placeholder={t("selectSection")}
+            listClassName="max-h-80"
+            options={sections.map((item) => ({
+              value: item.id,
+              label: item.title,
+              className: cn("text-xs", item.level === 3 && "pl-6"),
+            }))}
+          />
         </div>
 
         <div className="flex min-h-0 flex-1">

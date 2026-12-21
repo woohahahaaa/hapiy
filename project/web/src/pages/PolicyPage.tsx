@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { ConfirmDeleteDialog } from '@/pages/AgentConfigPage'
 import { usePersistedState } from '@/hooks/use-persisted-state'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { Textarea } from '@/components/ui/textarea'
 import { dashboardApi,
   type RewriteRule,
@@ -328,20 +328,14 @@ function RewriteForm({ rule, onSave, saving }: { rule: RewriteRule | null; onSav
       </Field>
       <Field>
         <FieldLabel>{t('rewrite.formatLabel')}</FieldLabel>
-        <Select
+        <Dropdown
           value={form.format}
           onValueChange={(value) => setForm((p) => ({ ...p, format: value as RewriteRule['format'] }))}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="json">{t('rewrite.formatJSON')}</SelectItem>
-              <SelectItem value="multipart">{t('rewrite.formatMultipart')}</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+          options={[
+            { value: 'json', label: t('rewrite.formatJSON') },
+            { value: 'multipart', label: t('rewrite.formatMultipart') },
+          ]}
+        />
         <p className="text-xs text-muted-foreground">
           {form.format === 'multipart' ? t('rewrite.formatMultipartHint') : t('rewrite.formatJSONHint')}
         </p>
@@ -582,18 +576,17 @@ function FailoverForm({ rule, onSave, saving }: { rule: FailoverRule | null; onS
         <Field>
           <FieldLabel htmlFor="failover-dimension">{t('failover.form.dimension')}</FieldLabel>
           <div className="flex items-center gap-4">
-            <Select value={form.dimension || 'base_url'} onValueChange={(value) => setForm((p) => ({ ...p, dimension: value as FailoverRule['dimension'] }))}>
-              <SelectTrigger id="failover-dimension" className="w-full">
-                <SelectValue placeholder={t('failover.form.selectDimension')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {FAILOVER_DIMENSIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>{failoverDimensionLabel(option.value)}</SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <Dropdown
+              value={form.dimension || 'base_url'}
+              onValueChange={(value) => setForm((p) => ({ ...p, dimension: value as FailoverRule['dimension'] }))}
+              id="failover-dimension"
+              className="w-full"
+              placeholder={t('failover.form.selectDimension')}
+              options={FAILOVER_DIMENSIONS.map((option) => ({
+                value: option.value,
+                label: failoverDimensionLabel(option.value),
+              }))}
+            />
           </div>
           <p className="text-xs text-muted-foreground">{t('failover.form.dimensionHint')}</p>
         </Field>
@@ -601,17 +594,17 @@ function FailoverForm({ rule, onSave, saving }: { rule: FailoverRule | null; onS
         <Field>
           <FieldLabel htmlFor="failover-auto-disable">{t('failover.form.autoDisable')}</FieldLabel>
           <div className="flex items-center gap-4">
-            <Select value={form.autoDisable ? 'yes' : 'no'} onValueChange={(value) => setForm((p) => ({ ...p, autoDisable: value === 'yes' }))}>
-              <SelectTrigger id="failover-auto-disable" className="w-full">
-                <SelectValue placeholder={t('failover.form.autoDisablePlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="yes">{t('failover.form.yes')}</SelectItem>
-                  <SelectItem value="no">{t('failover.form.no')}</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <Dropdown
+              value={form.autoDisable ? 'yes' : 'no'}
+              onValueChange={(value) => setForm((p) => ({ ...p, autoDisable: value === 'yes' }))}
+              id="failover-auto-disable"
+              className="w-full"
+              placeholder={t('failover.form.autoDisablePlaceholder')}
+              options={[
+                { value: 'yes', label: t('failover.form.yes') },
+                { value: 'no', label: t('failover.form.no') },
+              ]}
+            />
           </div>
           <p className="text-xs text-muted-foreground">
             {t('failover.form.autoDisableYesHint')}

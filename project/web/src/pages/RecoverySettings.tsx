@@ -4,14 +4,7 @@ import { AppIcon } from '@/components/wooh/AppIcon'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import {
   Dialog,
   DialogContent,
@@ -545,7 +538,7 @@ export function RecoverySettings() {
               <div className="flex flex-wrap items-end gap-4">
                 <label className="grid gap-1.5 text-sm">
                   {t('recovery.modeLabel')}
-                  <Select
+                  <Dropdown
                     value={recoveryMode}
                     onValueChange={(next) => {
                       const nextMode = next as RecoveryMode
@@ -555,20 +548,9 @@ export function RecoverySettings() {
                       }
                     }}
                     disabled={savingInterval}
-                  >
-                    <SelectTrigger className="w-40">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {RECOVERY_MODES.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {t(opt.labelKey)}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                    className="w-40"
+                    options={RECOVERY_MODES.map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
+                  />
                 </label>
                 {recoveryMode === 'probe' ? (
                   <label className="grid gap-1.5 text-sm" htmlFor="automatic-disable-recovery-minutes">
@@ -845,20 +827,16 @@ function RecoveryHandlerDialog({
                         onChange={(e) => updateOp(i, { ...op, path: e.target.value })}
                         placeholder={t('recovery.pathPlaceholder')}
                       />
-                      <Select
+                      <Dropdown
                         value={op.action}
                         onValueChange={(v) => updateOp(i, { ...op, action: v as 'delete' | 'replace' })}
-                      >
-                        <SelectTrigger className="h-7 w-[88px] shrink-0" size="sm">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="replace">{t('recovery.opReplace')}</SelectItem>
-                            <SelectItem value="delete">{t('common:action.delete')}</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
+                        size="sm"
+                        className="w-[88px] shrink-0"
+                        options={[
+                          { value: 'replace', label: t('recovery.opReplace') },
+                          { value: 'delete', label: t('common:action.delete') },
+                        ]}
+                      />
                     </div>
                     {op.action === 'replace' && (
                       <div className="flex items-center gap-2 pl-[24px]">

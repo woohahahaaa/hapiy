@@ -5,14 +5,7 @@ import { DateRangeFilter } from '@/components/wooh/DateRangeFilter'
 import { UsageLogDetailDialog } from '@/components/wooh/UsageLogDetailDialog'
 
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
 import { UsageStatsSection } from '@/components/wooh/UsageStatsSection'
 import {
@@ -37,6 +30,11 @@ function fmtSeconds(val: number): string {
 // Event records (故障转移/手动禁用/自动恢复/手动恢复/系统管理) carry an empty status.
 function isEventLog(row: UsageLog): boolean {
   return row.status === ''
+}
+
+// 展示来源IP时把 IPv4 映射地址还原成普通 IPv4，本机回环统一显示 127.0.0.1。
+function formatSourceIp(ip: string): string {
+  return ip.replace(/^::ffff:/i, '').replace(/^::1$/, '127.0.0.1')
 }
 
 // 缓存命中率 = 缓存读取 / 分母，分母取「输入」与「缓存读取+缓存写入」的较大者：
@@ -286,6 +284,12 @@ export function LogsPage() {
         return null
       },
     },
+    {
+      key: 'ip',
+      label: t('columns.ip'),
+      defaultWidth: { kind: 'percent', value: 10 },
+      accessor: (row) => (row.ip ? formatSourceIp(row.ip) : null),
+    },
     { key: 'tokenName', label: t('columns.token'), defaultWidth: { kind: 'percent', value: 10 } },
     { key: 'providerName', label: t('columns.provider'), defaultWidth: { kind: 'percent', value: 10 } },
     { key: 'modelName', label: t('columns.model'), defaultWidth: { kind: 'percent', value: 12 } },
@@ -431,118 +435,92 @@ export function LogsPage() {
                 value={dateRange}
                 onChange={(range) => { setDateRange(range) }}
               />
-              <Select
+              <Dropdown
                 value={typeFilter}
                 onValueChange={(value) => setTypeFilter(value as LogTypeFilter | 'all')}
-              >
-                <SelectTrigger size="sm" className="w-32">
-                  <SelectValue placeholder={t('filters.type')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allTypes')}</SelectItem>
-                    <SelectItem value="request">{t('filters.typeRequest')}</SelectItem>
-                    <SelectItem value="channel_disabled">{t('filters.typeChannelDisabled')}</SelectItem>
-                    <SelectItem value="channel_recovered_auto">{t('filters.typeChannelRecoveredAuto')}</SelectItem>
-                    <SelectItem value="channel_recovered_manual">{t('filters.typeChannelRecoveredManual')}</SelectItem>
-                    <SelectItem value="system_admin">{t('filters.typeSystemAdmin')}</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select
+                size="sm"
+                className="w-32"
+                placeholder={t('filters.type')}
+                options={[
+                  { value: 'all', label: t('filters.allTypes') },
+                  { value: 'request', label: t('filters.typeRequest') },
+                  { value: 'channel_disabled', label: t('filters.typeChannelDisabled') },
+                  { value: 'channel_recovered_auto', label: t('filters.typeChannelRecoveredAuto') },
+                  { value: 'channel_recovered_manual', label: t('filters.typeChannelRecoveredManual') },
+                  { value: 'system_admin', label: t('filters.typeSystemAdmin') },
+                ]}
+              />
+              <Dropdown
                 value={sourceFilter}
                 onValueChange={(value) => handleFilterChange(setSourceFilter, value)}
-              >
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.source')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allSources')}</SelectItem>
-                    <SelectItem value={LOG_SOURCE_UNMARKED}>{t('filters.unmarkedSource')}</SelectItem>
-                    {sourceOptions.map((s) => (
-                      <SelectItem key={s} value={s}>{s.replace(/^__/, '')}</SelectItem>
-                    ))}
-                    {isStaleOption(sourceFilter, sourceOptions) && (
-                      <SelectItem value={sourceFilter}>{sourceFilter.replace(/^__/, '')}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.source')}
+                options={[
+                  { value: 'all', label: t('filters.allSources') },
+                  { value: LOG_SOURCE_UNMARKED, label: t('filters.unmarkedSource') },
+                  ...sourceOptions.map((s) => ({ value: s, label: s.replace(/^__/, '') })),
+                  ...(isStaleOption(sourceFilter, sourceOptions)
+                    ? [{ value: sourceFilter, label: sourceFilter.replace(/^__/, '') }]
+                    : []),
+                ]}
+              />
+              <Dropdown
                 value={tokenFilter}
                 onValueChange={(value) => setTokenFilter(value)}
-              >
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.token')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allTokens')}</SelectItem>
-                    {tokenOptions.map((t) => (
-                      <SelectItem key={t} value={t}>{t}</SelectItem>
-                    ))}
-                    {isStaleOption(tokenFilter, tokenOptions) && (
-                      <SelectItem value={tokenFilter}>{tokenFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.token')}
+                options={[
+                  { value: 'all', label: t('filters.allTokens') },
+                  ...tokenOptions.map((token) => ({ value: token, label: token })),
+                  ...(isStaleOption(tokenFilter, tokenOptions)
+                    ? [{ value: tokenFilter, label: tokenFilter }]
+                    : []),
+                ]}
+              />
+              <Dropdown
                 value={providerFilter}
                 onValueChange={(value) => handleFilterChange(setProviderFilter, value)}
-              >
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.provider')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allProviders')}</SelectItem>
-                    {providerOptions.map((p) => (
-                      <SelectItem key={p} value={p}>{p}</SelectItem>
-                    ))}
-                    {isStaleOption(providerFilter, providerOptions) && (
-                      <SelectItem value={providerFilter}>{providerFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.provider')}
+                options={[
+                  { value: 'all', label: t('filters.allProviders') },
+                  ...providerOptions.map((p) => ({ value: p, label: p })),
+                  ...(isStaleOption(providerFilter, providerOptions)
+                    ? [{ value: providerFilter, label: providerFilter }]
+                    : []),
+                ]}
+              />
+              <Dropdown
                 value={modelFilter}
                 onValueChange={(value) => handleFilterChange(setModelFilter, value)}
-              >
-                <SelectTrigger size="sm" className="w-40">
-                  <SelectValue placeholder={t('filters.model')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allModels')}</SelectItem>
-                    {modelOptions.map((m) => (
-                      <SelectItem key={m} value={m}>{m}</SelectItem>
-                    ))}
-                    {isStaleOption(modelFilter, modelOptions) && (
-                      <SelectItem value={modelFilter}>{modelFilter}</SelectItem>
-                    )}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select
+                size="sm"
+                className="w-40"
+                placeholder={t('filters.model')}
+                options={[
+                  { value: 'all', label: t('filters.allModels') },
+                  ...modelOptions.map((m) => ({ value: m, label: m })),
+                  ...(isStaleOption(modelFilter, modelOptions)
+                    ? [{ value: modelFilter, label: modelFilter }]
+                    : []),
+                ]}
+              />
+              <Dropdown
                 value={activeStatusFilter}
                 onValueChange={(value) => setStatusFilter(value as LogStatusFilter)}
-              >
-                <SelectTrigger size="sm" className="w-32">
-                  <SelectValue placeholder={t('filters.status')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t('filters.allStatuses')}</SelectItem>
-                    <SelectItem value="success">{t('status.success')}</SelectItem>
-                    <SelectItem value="interrupted">{t('status.interrupted')}</SelectItem>
-                    <SelectItem value="failed_upstream">{t('status.upstreamError')}</SelectItem>
-                    <SelectItem value="failed_local">{t('status.localError')}</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+                size="sm"
+                className="w-32"
+                placeholder={t('filters.status')}
+                options={[
+                  { value: 'all', label: t('filters.allStatuses') },
+                  { value: 'success', label: t('status.success') },
+                  { value: 'interrupted', label: t('status.interrupted') },
+                  { value: 'failed_upstream', label: t('status.upstreamError') },
+                  { value: 'failed_local', label: t('status.localError') },
+                ]}
+              />
               <Button variant="outline" size="sm" onClick={handleResetFilters}>
                 {t('filters.reset')}
               </Button>

@@ -20,6 +20,7 @@
     "time": "Time",
     "startTime": "Start Time",
     "source": "Source",
+    "ip": "Source IP",
     "token": "Token",
     "provider": "Provider",
     "model": "Model",
@@ -124,6 +125,7 @@
     },
     "active": {
       "title": "Active Requests",
+      "tokensSummary": "In {{input}} / Out {{output}}",
       "stageQueued": "Queued · waited {{elapsed}}",
       "stageConnecting": "Connecting {{provider}} · {{elapsed}}",
       "stageWaitingUpstream": "Waiting for upstream · {{elapsed}}",
@@ -201,7 +203,8 @@
     "preview": "Preview"
   },
   "detail": {
-    "title": "Log Details {{id}}",
+    "title": "Log Details",
+    "sourceIp": "Source IP",
     "requestId": "Request ID",
     "providerKey": "Upstream Key",
     "upstreamUrl": "Upstream URL",

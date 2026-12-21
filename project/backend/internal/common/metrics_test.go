@@ -198,3 +198,37 @@ func TestUpdateActiveRequestAffinity_skipsFinishedRequest(t *testing.T) {
 		t.Fatalf("finished request affinity must stay as recorded, got %q", requests[0].AffinityReuse)
 	}
 }
+
+func TestUpdateActiveRequestUsage_keepsUsageAfterFinish(t *testing.T) {
+	m := NewMetrics()
+	m.TrackActiveRequest(ActiveRequest{RequestID: "r1", Model: "m", StartTime: time.Now()})
+
+	m.UpdateActiveRequestUsage("r1", 120, 30, 40, 10)
+
+	requests := m.ActiveRequests()
+	if len(requests) != 1 {
+		t.Fatalf("expected 1 request, got %d", len(requests))
+	}
+	got := requests[0]
+	if got.PromptTokens != 120 || got.CompletionTokens != 30 || got.TotalTokens != 150 || got.CacheWriteTokens != 40 || got.CacheReadTokens != 10 {
+		t.Fatalf("usage not applied: %+v", got)
+	}
+
+	m.EndRequest("r1", "m", true, 1000, 150, "completed")
+	got = m.ActiveRequests()[0]
+	if got.TotalTokens != 150 || got.PromptTokens != 120 || got.CompletionTokens != 30 {
+		t.Fatalf("usage must survive EndRequest: %+v", got)
+	}
+}
+
+func TestUpdateActiveRequestUsage_skipsFinishedRequest(t *testing.T) {
+	m := NewMetrics()
+	m.TrackActiveRequest(ActiveRequest{RequestID: "r1", Model: "m", StartTime: time.Now()})
+	m.EndRequest("r1", "m", true, 100, 10, "completed")
+
+	m.UpdateActiveRequestUsage("r1", 999, 999, 0, 0)
+
+	if got := m.ActiveRequests()[0]; got.TotalTokens != 0 {
+		t.Fatalf("finished request usage must not change, got %+v", got)
+	}
+}

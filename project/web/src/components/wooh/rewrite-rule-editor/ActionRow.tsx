@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { AppIcon } from '@/components/wooh/AppIcon'
 import { MODES, MODE_BY_VALUE, SCOPE_OPTIONS, type ModeName } from './modes'
 import { LiteralValueInput } from './LiteralValueInput'
@@ -35,24 +35,16 @@ export function ActionRow({ index, action, onChange, onRemove, canRemove, format
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex items-center gap-2">
           <span className="inline-block w-4 shrink-0 text-center text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-          <Select
+          <Dropdown
             value={action.scope}
             onValueChange={(v) =>
               // 切域前先把裸引用物化成显式来源前缀，否则"裸文本按目标域解释"会让
               // 同一个值在切换后指向另一个域。
               onChange({ ...action, scope: v as typeof action.scope, value: materializeSource(action) })}
-          >
-            <SelectTrigger className="h-7 w-[130px] shrink-0" size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {SCOPE_OPTIONS.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            size="sm"
+            className="w-[130px] shrink-0"
+            options={SCOPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
           <Input
             className="h-7 min-w-0 flex-1 font-mono text-xs"
             value={action.path}
@@ -65,21 +57,14 @@ export function ActionRow({ index, action, onChange, onRemove, canRemove, format
                   : t('path.gjsonPlaceholder')
             }
           />
-          <Select
+          <Dropdown
             value={action.mode}
             onValueChange={(v) => onChange({ ...action, mode: v as ModeName })}
-          >
-            <SelectTrigger className="h-7 w-[180px] shrink-0" size="sm">
-              <SelectValue placeholder={t('selectModePlaceholder')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {MODES.map((m) => (
-                  <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            placeholder={t('selectModePlaceholder')}
+            size="sm"
+            className="w-[180px] shrink-0"
+            options={MODES.map((m) => ({ value: m.value, label: m.label }))}
+          />
         </div>
         {fields.length > 0 && (
           <div className={`flex items-center gap-2 ${FIELDS_LEFT_OFFSET}`}>

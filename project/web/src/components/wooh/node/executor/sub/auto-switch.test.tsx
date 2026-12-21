@@ -38,7 +38,7 @@ describe('NodeExecutorAutoSwitch', () => {
       <NodeExecutorAutoSwitch entry={boundEntry} rules={[rule]} onChange={() => {}} onDelete={() => {}} />,
     )
     expect(markup).not.toMatch(/<a\b/)
-    expect(markup).toContain('data-slot="select-trigger"')
+    expect(markup).toContain('data-slot="dropdown-trigger"')
     expect(markup).toContain('故障转移规则A')
   })
 
@@ -47,7 +47,7 @@ describe('NodeExecutorAutoSwitch', () => {
       <NodeExecutorAutoSwitch entry={{ ...boundEntry, ruleId: null }} rules={[rule]} onChange={() => {}} onDelete={() => {}} />,
     )
     expect(markup).not.toMatch(/<a\b/)
-    expect(markup).toContain('data-slot="select-trigger"')
+    expect(markup).toContain('data-slot="dropdown-trigger"')
     expect(markup).toContain('请选择')
   })
 

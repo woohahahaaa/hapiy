@@ -16,14 +16,7 @@ import {
   DialogTitle,
 } from '@/components/wooh/dialog'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { DataTable, type ColumnDef } from '@/components/wooh/data-table'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/toast'
@@ -879,18 +872,14 @@ function AgentConfigFormDialog({
 
           <Field>
             <FieldLabel>{t('form.agentTypeLabel')}</FieldLabel>
-            <Select value={agentType} onValueChange={handleAgentTypeChange} disabled={loadingTypes}>
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder={loadingTypes ? t('common:state.loading') : t('form.agentTypePlaceholder')} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {rules.map((rule) => (
-                    <SelectItem key={rule.id} value={rule.name}>{rule.name}</SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <Dropdown
+              value={agentType}
+              onValueChange={handleAgentTypeChange}
+              disabled={loadingTypes}
+              className="w-full"
+              placeholder={loadingTypes ? t('common:state.loading') : t('form.agentTypePlaceholder')}
+              options={rules.map((rule) => ({ value: rule.name, label: rule.name }))}
+            />
             {!loadingTypes && rules.length === 0 && (
               <p className="text-xs text-muted-foreground">{t('form.noAgentTypes')}</p>
             )}
@@ -951,17 +940,15 @@ function AgentConfigFormDialog({
                 <FieldLabel>{t('form.userAuthLabel')}</FieldLabel>
                 <div className="flex gap-2">
                   <Input className="flex-1" value={username} onChange={(e) => setUsername(e.target.value)} placeholder={t('form.usernamePlaceholder')} />
-                  <Select value={authType} onValueChange={(v) => setAuthType(v as 'password' | 'key')}>
-                    <SelectTrigger className="w-32">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="password">{t('form.authPassword')}</SelectItem>
-                        <SelectItem value="key">{t('form.authKey')}</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  <Dropdown
+                    value={authType}
+                    onValueChange={(v) => setAuthType(v as 'password' | 'key')}
+                    className="w-32"
+                    options={[
+                      { value: 'password', label: t('form.authPassword') },
+                      { value: 'key', label: t('form.authKey') },
+                    ]}
+                  />
                 </div>
               </Field>
               {authType === 'password' ? (
@@ -991,17 +978,15 @@ function AgentConfigFormDialog({
                     <FieldLabel>{t('form.jumpUserAuthLabel')}</FieldLabel>
                     <div className="flex gap-2">
                       <Input className="flex-1" value={jumpUsername} onChange={(e) => setJumpUsername(e.target.value)} placeholder={t('form.usernamePlaceholder')} />
-                      <Select value={jumpAuthType} onValueChange={(v) => setJumpAuthType(v as 'password' | 'key')}>
-                        <SelectTrigger className="w-32">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectGroup>
-                            <SelectItem value="password">{t('form.authPassword')}</SelectItem>
-                            <SelectItem value="key">{t('form.authKey')}</SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
+                      <Dropdown
+                        value={jumpAuthType}
+                        onValueChange={(v) => setJumpAuthType(v as 'password' | 'key')}
+                        className="w-32"
+                        options={[
+                          { value: 'password', label: t('form.authPassword') },
+                          { value: 'key', label: t('form.authKey') },
+                        ]}
+                      />
                     </div>
                   </Field>
                   {jumpAuthType === 'password' ? (

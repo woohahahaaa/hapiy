@@ -4,7 +4,7 @@ import {
   isConditionLeaf,
   type Condition,
 } from './serializer'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { AppIcon } from '@/components/wooh/AppIcon'
 
 interface ConditionListProps {
@@ -62,20 +62,16 @@ function ConditionGroupCard({ group, onChange, onRemove, canRemove }: ConditionG
     <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2">
       <div className="mb-1.5 flex items-center gap-2">
         <span className="text-xs text-muted-foreground">{t('group.label')}</span>
-        <Select
+        <Dropdown
           value={group.logic}
           onValueChange={(v) => onChange({ ...group, logic: v as 'AND' | 'OR' })}
-        >
-          <SelectTrigger className="h-7 w-[76px]" size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="AND">AND</SelectItem>
-              <SelectItem value="OR">OR</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+          size="sm"
+          className="w-[76px]"
+          options={[
+            { value: 'AND', label: 'AND' },
+            { value: 'OR', label: 'OR' },
+          ]}
+        />
         <span className="text-xs text-muted-foreground tabular-nums">{t('group.count', { count: group.children.length })}</span>
         <button
           type="button"

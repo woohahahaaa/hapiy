@@ -475,6 +475,9 @@ func Relay(db *gorm.DB, engine *relay.Engine) gin.HandlerFunc {
 			logEntry.CompletionTokens = resp.Usage.CompletionTokens
 			logEntry.PromptCacheMissTokens = resp.Usage.CacheWriteTokens
 			logEntry.PromptCacheHitTokens = resp.Usage.CacheReadTokens
+			common.Global().UpdateActiveRequestUsage(relayReq.RequestID,
+				resp.Usage.PromptTokens, resp.Usage.CompletionTokens,
+				resp.Usage.CacheWriteTokens, resp.Usage.CacheReadTokens)
 			logEntry.Quota, logEntry.Currency = computeQuota(db, quotaRequest{
 				provider:  recordProvider,
 				modelName: relayReq.Model,
@@ -618,6 +621,7 @@ func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestI
 	var chunks int64
 	var bytesReceived int64
 	var lastProgressUpdate time.Time
+	usageScanFrom := 0
 	clientDisconnected := false
 	for {
 		n, err := resp.Body.Read(buf)
@@ -637,6 +641,22 @@ func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestI
 			if time.Since(lastProgressUpdate) >= 500*time.Millisecond {
 				common.Global().UpdateActiveRequestProgress(requestID, "receiving_stream", chunks, bytesReceived)
 				lastProgressUpdate = time.Now()
+				// Streams may carry token usage before they finish (Anthropic
+				// reports input usage on message_start, some gateways stream
+				// cumulative usage). Pick it up as soon as a complete SSE event
+				// containing usage arrives so the live card can show tokens and
+				// speed while the request is still running.
+				if boundary := lastSSEEventBoundary(captured); boundary > usageScanFrom {
+					fresh := captured[usageScanFrom:boundary]
+					if bytes.Contains(fresh, []byte(`"usage"`)) || bytes.Contains(fresh, []byte(`_tokens"`)) {
+						if u := extractUsageInfo(db, captured[:boundary], resp.Headers["content-type"]); u != nil {
+							common.Global().UpdateActiveRequestUsage(requestID,
+								u.PromptTokens, u.CompletionTokens,
+								u.CacheWriteTokens, u.CacheReadTokens)
+						}
+					}
+					usageScanFrom = boundary
+				}
 			}
 		}
 		// 以读取结果为准，不在写完一块之后单独检查 request context：
@@ -662,6 +682,19 @@ func handleStreamingResponse(c *gin.Context, resp *relay.RelayResponse, requestI
 	}
 	resp.Usage = extractUsageInfo(db, captured, resp.Headers["content-type"])
 	return firstByteMs, clientDisconnected
+}
+
+// lastSSEEventBoundary returns the offset just past the last complete SSE
+// event (blank-line separator) in data, or 0 when no complete event exists yet.
+func lastSSEEventBoundary(data []byte) int {
+	end := 0
+	if i := bytes.LastIndex(data, []byte("\n\n")); i >= 0 {
+		end = i + 2
+	}
+	if i := bytes.LastIndex(data, []byte("\r\n\r\n")); i >= 0 && i+4 > end {
+		end = i + 4
+	}
+	return end
 }
 
 // streamFinished reports whether the forwarded payload already contains the

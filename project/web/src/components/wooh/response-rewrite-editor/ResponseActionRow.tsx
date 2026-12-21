@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dropdown } from '@/components/wooh/dropdown'
 import { AppIcon } from '@/components/wooh/AppIcon'
 import { MODES, MODE_BY_VALUE, type ModeName } from './modes'
 import type { Action } from './serializer'
@@ -36,21 +36,14 @@ export function ResponseActionRow({ index, action, onChange, onRemove, canRemove
             onChange={(e) => onChange({ ...action, path: e.target.value })}
             placeholder={t('path.gjsonPlaceholder')}
           />
-          <Select
+          <Dropdown
             value={typedMode}
             onValueChange={(v) => onChange({ ...action, mode: v as ModeName })}
-          >
-            <SelectTrigger className="h-7 w-[180px] shrink-0" size="sm">
-              <SelectValue placeholder={t('selectModePlaceholder')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {MODES.map((m) => (
-                  <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            placeholder={t('selectModePlaceholder')}
+            size="sm"
+            className="w-[180px] shrink-0"
+            options={MODES.map((m) => ({ value: m.value, label: m.label }))}
+          />
         </div>
         {fields.length > 0 && (
           <div className={`flex items-center gap-2 ${FIELDS_LEFT_OFFSET}`}>
