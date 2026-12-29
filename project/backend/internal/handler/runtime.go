@@ -4,9 +4,10 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/gin-gonic/gin"
 	"github.com/hapiy/hapiy/internal/common"
 	"github.com/hapiy/hapiy/internal/model"
-	"github.com/gin-gonic/gin"
+	"github.com/hapiy/hapiy/internal/service"
 	"gorm.io/gorm"
 )
 
@@ -15,30 +16,28 @@ const activeRequestRetentionKey = "active_requests_retention_minutes"
 // DefaultActiveRequestRetentionMinutes is used when no setting is stored yet.
 const DefaultActiveRequestRetentionMinutes = 5
 
+func readActiveRequestRetentionMinutes(db *gorm.DB) float64 {
+	val, err := service.GetSetting(db, activeRequestRetentionKey)
+	if err != nil {
+		return DefaultActiveRequestRetentionMinutes
+	}
+	minutes, err := strconv.ParseFloat(val, 64)
+	if err != nil {
+		return DefaultActiveRequestRetentionMinutes
+	}
+	return minutes
+}
+
 // InitActiveRequestRetention loads the persisted retention setting into the
 // global metrics at startup.
 func InitActiveRequestRetention(db *gorm.DB) {
-	var setting model.Setting
-	if err := db.First(&setting, "key = ?", activeRequestRetentionKey).Error; err != nil {
-		return
-	}
-	if minutes, err := strconv.ParseFloat(setting.Value, 64); err == nil {
-		common.Global().SetRetentionMinutes(minutes)
-	}
+	common.Global().SetRetentionMinutes(readActiveRequestRetentionMinutes(db))
 }
 
 // GetActiveRequestConfig returns the current retention setting.
 func GetActiveRequestConfig(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		var setting model.Setting
-		err := db.First(&setting, "key = ?", activeRequestRetentionKey).Error
-		if err == nil {
-			if minutes, convErr := strconv.ParseFloat(setting.Value, 64); convErr == nil {
-				c.JSON(http.StatusOK, gin.H{"data": gin.H{"retention_minutes": minutes}})
-				return
-			}
-		}
-		c.JSON(http.StatusOK, gin.H{"data": gin.H{"retention_minutes": DefaultActiveRequestRetentionMinutes}})
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"retention_minutes": readActiveRequestRetentionMinutes(db)}})
 	}
 }
 

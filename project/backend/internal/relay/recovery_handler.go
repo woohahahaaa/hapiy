@@ -3,7 +3,7 @@ package relay
 import (
 	"encoding/json"
 
-	"github.com/hapiy/hapiy/internal/model"
+	"github.com/hapiy/hapiy/internal/service"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
@@ -43,12 +43,12 @@ func (e *Engine) recoveryHandler() *RecoveryRequestHandler {
 	if e.db == nil {
 		return nil
 	}
-	var setting model.Setting
-	if err := e.db.Where("key = ?", RecoveryRequestHandlerKey).First(&setting).Error; err != nil {
+	raw, err := service.GetSetting(e.db, RecoveryRequestHandlerKey)
+	if err != nil {
 		return nil
 	}
 	var h RecoveryRequestHandler
-	if err := json.Unmarshal([]byte(setting.Value), &h); err != nil {
+	if err := json.Unmarshal([]byte(raw), &h); err != nil {
 		return nil
 	}
 	valid := h.Ops[:0]

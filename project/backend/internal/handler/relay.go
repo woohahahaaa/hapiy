@@ -549,11 +549,11 @@ func loadTokenUsageFields(db *gorm.DB) publicfunction.TokenUsageFields {
 	if db == nil {
 		return publicfunction.DefaultTokenUsageFields()
 	}
-	var setting model.Setting
-	if err := db.Where("key = ?", tokenUsageFieldsSettingKey).First(&setting).Error; err != nil {
+	raw, err := service.GetSetting(db, tokenUsageFieldsSettingKey)
+	if err != nil {
 		return publicfunction.DefaultTokenUsageFields()
 	}
-	return publicfunction.ParseTokenUsageFields(setting.Value)
+	return publicfunction.ParseTokenUsageFields(raw)
 }
 
 // Reuses MergeLLMBody so both non-SSE JSON and SSE bodies yield usage, then

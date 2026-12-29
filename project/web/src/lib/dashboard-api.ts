@@ -33,6 +33,15 @@ export type TopologyVersionList = {
 
 export const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
 
+// Fired whenever an authenticated dashboard call answers 401. AuthGate listens
+// and sends the user to /login instead of leaving a stale page polling forever.
+export const UNAUTHORIZED_EVENT = 'hapiy:unauthorized'
+
+function notifyUnauthorized(status: number): void {
+  if (status !== 401 || typeof window === 'undefined') return
+  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+}
+
 type JsonRecord = Record<string, unknown>
 
 export type ProviderEndpoint = {
@@ -2138,6 +2147,7 @@ async function request(path: string, init?: RequestInit, timeoutMs?: number): Pr
   const text = await response.text()
   const body = text === '' ? null : parseJson(text, tField('responseBody'))
   if (!response.ok) {
+    notifyUnauthorized(response.status)
     const currentRevision = isRecord(body) && typeof body.current_revision === 'number'
       ? body.current_revision
       : null
@@ -2164,6 +2174,7 @@ async function requestFull(path: string, init?: RequestInit, timeoutMs?: number)
 
   const body = await parseResponseBody(response)
   if (!response.ok) {
+    notifyUnauthorized(response.status)
     const currentRevision = isRecord(body) && typeof body.current_revision === 'number'
       ? body.current_revision
       : null
@@ -2196,6 +2207,7 @@ async function requestRaw(path: string, init?: RequestInit): Promise<unknown> {
 
   const body = await parseResponseBody(response)
   if (!response.ok) {
+    notifyUnauthorized(response.status)
     const message = isRecord(body) && typeof body.error === 'string' ? body.error : i18n.t('api:httpError', { status: response.status })
     throw new DashboardApiError(message, response.status)
   }

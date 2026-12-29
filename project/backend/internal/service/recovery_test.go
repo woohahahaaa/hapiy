@@ -168,8 +168,8 @@ func TestReadRecoveryMode(t *testing.T) {
 
 func TestReadRecoveryTimedMinutes(t *testing.T) {
 	db := newRecoveryTestDB(t)
-	if got := readRecoveryTimedMinutes(db); got != 0 {
-		t.Fatalf("default = %d, want 0", got)
+	if got := readRecoveryTimedMinutes(db); got != 60 {
+		t.Fatalf("default = %d, want 60", got)
 	}
 	upsertSetting(t, db, SettingRecoveryTimedMinute, "30")
 	if got := readRecoveryTimedMinutes(db); got != 30 {
@@ -703,12 +703,12 @@ func TestDefaultChannelProbe_connectionErrorSetsTTFB(t *testing.T) {
 
 func TestReadRecoveryInterval(t *testing.T) {
 	db := newRecoveryTestDB(t)
-	if got := readRecoveryInterval(db); got != 60 {
-		t.Fatalf("unset (defaults to 60) got %d, want 60", got)
-	}
-	upsertSetting(t, db, SettingRecoveryInterval, "120")
 	if got := readRecoveryInterval(db); got != 120 {
-		t.Fatalf("explicit 120 got %d, want 120", got)
+		t.Fatalf("unset (defaults to 120) got %d, want 120", got)
+	}
+	upsertSetting(t, db, SettingRecoveryInterval, "180")
+	if got := readRecoveryInterval(db); got != 180 {
+		t.Fatalf("explicit 180 got %d, want 180", got)
 	}
 	upsertSetting(t, db, SettingRecoveryInterval, "0")
 	if got := readRecoveryInterval(db); got != 0 {

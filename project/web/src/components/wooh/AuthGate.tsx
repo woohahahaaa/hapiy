@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { AppIcon } from '@/components/wooh/AppIcon'
-import { dashboardApi } from '@/lib/dashboard-api'
+import { dashboardApi, UNAUTHORIZED_EVENT } from '@/lib/dashboard-api'
 
 interface AuthGateProps {
   readonly children: ReactNode
@@ -29,6 +29,15 @@ export function AuthGate({ children }: AuthGateProps) {
     return () => {
       cancelled = true
     }
+  }, [navigate, location.pathname, location.search])
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      const from = location.pathname + location.search
+      navigate('/login', { replace: true, state: { from } })
+    }
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized)
   }, [navigate, location.pathname, location.search])
 
   if (state === 'checking') {

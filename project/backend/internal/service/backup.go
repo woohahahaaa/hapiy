@@ -147,17 +147,17 @@ func ReadBackupModules(db *gorm.DB) []string {
 }
 
 // ReadBackupFrequency returns never / daily / weekly; invalid values fall back
-// to weekly.
+// to the built-in default (daily).
 func ReadBackupFrequency(db *gorm.DB) string {
 	val, err := GetSetting(db, SettingBackupFrequency)
 	if err != nil {
-		return BackupFrequencyWeekly
+		return BackupFrequencyDaily
 	}
 	switch val {
 	case BackupFrequencyNever, BackupFrequencyDaily, BackupFrequencyWeekly:
 		return val
 	default:
-		return BackupFrequencyWeekly
+		return BackupFrequencyDaily
 	}
 }
 

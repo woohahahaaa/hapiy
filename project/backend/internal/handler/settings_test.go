@@ -37,14 +37,37 @@ func settingsRequest(t *testing.T, method, body string, handler gin.HandlerFunc)
 	return rec
 }
 
-func TestListSettings_returns_empty_array_on_new_database(t *testing.T) {
+func TestListSettings_returns_built_in_defaults_on_new_database(t *testing.T) {
 	db := newSettingsTestDB(t)
 	rec := settingsRequest(t, http.MethodGet, "", ListSettings(db))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if rec.Body.String() != `{"data":[]}` {
-		t.Fatalf("body: got %s", rec.Body.String())
+	var listed struct {
+		Data []model.Setting `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode GET response: %v", err)
+	}
+	got := make(map[string]string, len(listed.Data))
+	for _, s := range listed.Data {
+		got[s.Key] = s.Value
+	}
+	want := map[string]string{
+		"automatic_disable_recovery_minutes": "120",
+		"backup_frequency":                   "daily",
+		"default_model_list_endpoint":        "/v1/models",
+		"own_model_list_endpoint":            "/v1/models",
+		"recovery_timed_minutes":             "60",
+		"ui_language":                        "zh",
+	}
+	for key, value := range want {
+		if got[key] != value {
+			t.Fatalf("default %s: got %q, want %q", key, got[key], value)
+		}
+	}
+	if got["channel_affinity"] == "" {
+		t.Fatalf("channel_affinity default must be present")
 	}
 }
 
@@ -75,8 +98,20 @@ func TestUpsertSetting_creates_setting_and_get_returns_it(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &listed); err != nil {
 		t.Fatalf("decode GET response: %v", err)
 	}
-	if len(listed.Data) != 1 || listed.Data[0].Key != "theme" || listed.Data[0].Value != "dark" {
-		t.Fatalf("GET: unexpected settings: %+v", listed.Data)
+	if len(listed.Data) == 0 {
+		t.Fatalf("GET: expected settings with defaults")
+	}
+	foundTheme := false
+	for _, s := range listed.Data {
+		if s.Key == "theme" {
+			foundTheme = true
+			if s.Value != "dark" {
+				t.Fatalf("GET: theme = %q, want %q", s.Value, "dark")
+			}
+		}
+	}
+	if !foundTheme {
+		t.Fatalf("GET: custom setting theme missing: %+v", listed.Data)
 	}
 }
 

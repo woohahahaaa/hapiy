@@ -7,6 +7,7 @@ package affinity
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -57,12 +58,23 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 // Load returns the current setting. When the merged key has never been
 // saved it is derived from the legacy rules/fallback settings instead.
 func (s *Store) Load() (*Setting, error) {
-	raw, err := service.GetSetting(s.db, SettingKey)
+	// Check the database directly instead of GetSetting: the built-in default
+	// is not a saved value, and a never-saved merged key must still derive the
+	// configuration from the legacy keys.
+	var row model.Setting
+	err := s.db.Where("key = ?", SettingKey).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return s.loadLegacy()
+	}
 	if err != nil {
 		return nil, err
 	}
+	raw := row.Value
 	if raw == "" {
-		return s.loadLegacy()
+		raw, err = service.GetSetting(s.db, SettingKey)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var setting Setting
 	if err := json.Unmarshal([]byte(raw), &setting); err != nil {
@@ -94,6 +106,14 @@ var (
 )
 
 func defaultSetting() *Setting {
+	raw, ok := service.DefaultSettingValue(SettingKey)
+	if ok {
+		var setting Setting
+		if err := json.Unmarshal([]byte(raw), &setting); err == nil {
+			normalize(&setting)
+			return &setting
+		}
+	}
 	return &Setting{
 		Enabled:         true,
 		SessionIDFields: append([]string(nil), DefaultSessionIDFields...),

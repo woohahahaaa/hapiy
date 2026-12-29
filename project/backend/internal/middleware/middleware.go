@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -20,12 +22,15 @@ import (
 func CORS() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
-		if origin != "" {
+		if origin == "" {
+			c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
+		} else if sameOriginHost(origin, c.Request.Host) {
+			// Credentialed requests are same-origin only: reflecting an arbitrary
+			// Origin with Allow-Credentials would let any visited site call the
+			// dashboard API with the logged-in session cookie.
 			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
 			c.Writer.Header().Set("Vary", "Origin")
 			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-		} else {
-			c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
 		}
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
@@ -35,6 +40,21 @@ func CORS() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+func sameOriginHost(origin, host string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return strings.EqualFold(hostnameOnly(u.Host), hostnameOnly(host))
+}
+
+func hostnameOnly(hostport string) string {
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		return host
+	}
+	return strings.Trim(hostport, "[]")
 }
 
 // RequestID middleware
@@ -56,7 +76,7 @@ func AuthRequired(db *gorm.DB, sessions *SessionStore) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "session store not initialised"})
 			return
 		}
-		cookie, err := c.Cookie(sessionCookieName)
+		cookie, err := c.Cookie(SessionCookieName)
 		if err != nil || cookie == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthenticated"})
 			return
@@ -66,12 +86,18 @@ func AuthRequired(db *gorm.DB, sessions *SessionStore) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "session expired"})
 			return
 		}
+		// Slide the cookie expiry forward on activity so a long-lived dashboard
+		// session does not silently expire mid-use (e.g. after a laptop sleeps).
+		c.SetCookie(SessionCookieName, cookie, SessionCookieMaxAge, "/", "", false, true)
 		c.Set("user_id", username)
 		c.Next()
 	}
 }
 
-const sessionCookieName = "hapiy_admin_session"
+const SessionCookieName = "hapiy_admin_session"
+
+// SessionCookieMaxAge is seven days; refreshed on every authenticated request.
+const SessionCookieMaxAge = 7 * 24 * 3600
 
 // SessionStore keeps the dashboard login tokens. When path is set the tokens
 // are also written to disk, so a backend restart (a self-upgrade, `hapiy up`,

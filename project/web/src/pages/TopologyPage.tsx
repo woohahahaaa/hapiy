@@ -98,14 +98,17 @@ const FLOW_COLORS_SETTING_KEY = 'flow_light_colors'
 // distinguishable out of the box; clearing every colour stores an empty list
 // and falls back to the theme colour.
 export const DEFAULT_FLOW_COLORS: readonly string[] = [
-  '#4ade80',
-  '#38bdf8',
-  '#a78bfa',
-  '#fbbf24',
-  '#f472b6',
-  '#2dd4bf',
-  '#f87171',
-  '#818cf8',
+  '#00D2D3',
+  '#FF9F1A',
+  '#1DD1A1',
+  '#EE5A24',
+  '#0984E3',
+  '#6C5CE7',
+  '#FD79A8',
+  '#FDCB6E',
+  '#00B894',
+  '#E17055',
+  '#74B9FF',
 ]
 
 export function parseFlowColors(raw: string | undefined): readonly string[] {
@@ -1207,6 +1210,17 @@ export function TopologyPage() {
     try {
       requests = await dashboardApi.getActiveRequests()
     } catch {
+      // The poll failed (expired session, backend down): kill every run and
+      // clear its layers immediately instead of leaving stale flow lights
+      // looping on data we can no longer confirm is active.
+      flowHubRef.current?.stopAll()
+      litNodeRef.current.clear()
+      litEdgeRef.current.clear()
+      runStepsRef.current.clear()
+      runInfoRef.current.clear()
+      requestMetaRef.current.clear()
+      channelAffinityByRequestRef.current.clear()
+      rebuildLayers()
       return
     }
     if (flowPollingPausedRef.current || generation !== flowSyncGenerationRef.current) return
@@ -1274,7 +1288,7 @@ export function TopologyPage() {
       //   action: 'graceful',
       // })
     }
-  }, [resolveLayerPath, providerById, providerByName, externallyDisabledSet])
+  }, [resolveLayerPath, providerById, providerByName, externallyDisabledSet, rebuildLayers])
 
   const syncFlowLightsRef = useRef(syncFlowLights)
   useEffect(() => {

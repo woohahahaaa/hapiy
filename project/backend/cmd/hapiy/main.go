@@ -428,11 +428,11 @@ func runServe() {
 			dashboardAuthed.PUT("/users/me/password", handler.UpdatePassword(db))
 
 			// Rules (rewrite, heartbeat, concurrency, failover)
-			dashboard.GET("/rules/:type", handler.ListRules(db))
-			dashboard.POST("/rules/:type", handler.CreateRule(db))
-			dashboard.PUT("/rules/:type/:id", handler.UpdateRule(db))
-			dashboard.DELETE("/rules/:type/:id", handler.DeleteRule(db))
-			dashboard.POST("/rules/:type/:id/test", handler.TestRewriteRule(db))
+			dashboardAuthed.GET("/rules/:type", handler.ListRules(db))
+			dashboardAuthed.POST("/rules/:type", handler.CreateRule(db))
+			dashboardAuthed.PUT("/rules/:type/:id", handler.UpdateRule(db))
+			dashboardAuthed.DELETE("/rules/:type/:id", handler.DeleteRule(db))
+			dashboardAuthed.POST("/rules/:type/:id/test", handler.TestRewriteRule(db))
 
 			dashboardAuthed.GET("/models-dev", handler.ModelsDevList())
 
@@ -480,12 +480,12 @@ func runServe() {
 			dashboardAuthed.PUT("/table-configs/:id", handler.UpsertTableConfig(db))
 
 			// Runtime metrics (dashboard-authenticated)
-			dashboard.GET("/runtime/metrics", handler.RuntimeMetrics(db))
+			dashboardAuthed.GET("/runtime/metrics", handler.RuntimeMetrics(db))
 			dashboardAuthed.GET("/active-requests/config", handler.GetActiveRequestConfig(db))
 			dashboardAuthed.PUT("/active-requests/config", handler.PutActiveRequestConfig(db))
 			dashboardAuthed.GET("/active-requests", handler.ActiveRequests())
 			dashboardAuthed.POST("/active-requests/:requestId/kill", handler.KillActiveRequest())
-			dashboardAuthed.GET("/events", handler.DashboardEvents())
+			dashboardAuthed.GET("/events", handler.DashboardEvents(sessions))
 
 			// Self-update (version dialog in the sidebar + settings page)
 			dashboardAuthed.GET("/update", updateCtl.StatusHandler())

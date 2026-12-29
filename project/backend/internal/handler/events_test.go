@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hapiy/hapiy/internal/middleware"
 )
 
 func TestEventHub_publish_delivers_json_to_subscribers(t *testing.T) {
@@ -122,12 +123,15 @@ func (w *recordingSSEWriter) flushCount() int {
 
 func TestDashboardEvents_streams_request_started(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	sessions := middleware.NewSessionStore()
+	token := sessions.Issue("admin")
 	router := gin.New()
-	router.GET("/events", DashboardEvents())
+	router.GET("/events", DashboardEvents(sessions))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req := httptest.NewRequest(http.MethodGet, "/events", nil).WithContext(ctx)
+	req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName, Value: token})
 	rec := &recordingSSEWriter{header: make(http.Header)}
 
 	done := make(chan struct{})

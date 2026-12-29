@@ -63,7 +63,7 @@ func Login(db *gorm.DB, sessions *middleware.SessionStore) gin.HandlerFunc {
 		}
 
 		token := sessions.Issue(user.Username)
-		c.SetCookie("hapiy_admin_session", token, 3600*8, "/", "", false, true)
+		c.SetCookie(middleware.SessionCookieName, token, middleware.SessionCookieMaxAge, "/", "", false, true)
 		c.JSON(http.StatusOK, gin.H{
 			"message": "login successful",
 			"user":    user,
@@ -73,10 +73,10 @@ func Login(db *gorm.DB, sessions *middleware.SessionStore) gin.HandlerFunc {
 
 func Logout(db *gorm.DB, sessions *middleware.SessionStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if cookie, err := c.Cookie("hapiy_admin_session"); err == nil {
+		if cookie, err := c.Cookie(middleware.SessionCookieName); err == nil {
 			sessions.Revoke(cookie)
 		}
-		c.SetCookie("hapiy_admin_session", "", -1, "/", "", false, true)
+		c.SetCookie(middleware.SessionCookieName, "", -1, "/", "", false, true)
 		c.JSON(http.StatusOK, gin.H{"message": "logout successful"})
 	}
 }
@@ -134,11 +134,11 @@ func UpdateUsername(db *gorm.DB, sessions *middleware.SessionStore) gin.HandlerF
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "session store not initialised"})
 			return
 		}
-		if cookie, err := c.Cookie("hapiy_admin_session"); err == nil && cookie != "" {
+		if cookie, err := c.Cookie(middleware.SessionCookieName); err == nil && cookie != "" {
 			sessions.Revoke(cookie)
 		}
 		token := sessions.Issue(user.Username)
-		c.SetCookie("hapiy_admin_session", token, 3600*8, "/", "", false, true)
+		c.SetCookie(middleware.SessionCookieName, token, middleware.SessionCookieMaxAge, "/", "", false, true)
 		c.JSON(http.StatusOK, gin.H{"data": user})
 	}
 }

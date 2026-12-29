@@ -11,6 +11,7 @@ import { i18n } from '@/i18n/i18n'
 
 const DEFAULT_MODEL_LIST_ENDPOINT_KEY = 'default_model_list_endpoint'
 const OWN_MODEL_LIST_ENDPOINT_KEY = 'own_model_list_endpoint'
+const FALLBACK_MODEL_LIST_ENDPOINT = '/v1/models'
 
 type LoadState =
   | { readonly kind: 'loading' }
@@ -62,7 +63,7 @@ export function GeneralSettings() {
 
   const handleSaveDefault = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const endpoint = normalizeEndpointPath(defaultEndpoint)
+    const endpoint = normalizeEndpointPath(defaultEndpoint) || FALLBACK_MODEL_LIST_ENDPOINT
     setDefaultEndpoint(endpoint)
     setSavingDefault(true)
     try {
@@ -77,7 +78,7 @@ export function GeneralSettings() {
 
   const handleSaveOwn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const endpoint = normalizeEndpointPath(ownEndpoint)
+    const endpoint = normalizeEndpointPath(ownEndpoint) || FALLBACK_MODEL_LIST_ENDPOINT
     setOwnEndpoint(endpoint)
     setSavingOwn(true)
     try {
@@ -183,7 +184,7 @@ export function GeneralSettings() {
                   onChange={(event) => setOwnEndpoint(event.target.value)}
                   onBlur={() => setOwnEndpoint(normalizeEndpointPath(ownEndpoint))}
                   disabled={savingOwn}
-                  placeholder="/models"
+                  placeholder="/v1/models"
                 />
               </label>
               <p className="text-xs text-muted-foreground">

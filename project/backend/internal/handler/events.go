@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hapiy/hapiy/internal/middleware"
 )
 
 // eventHubBuffer is the per-subscriber queue depth. Subscribers whose buffer
@@ -80,8 +81,29 @@ var dashboardEventsHub = newEventHub()
 // keeps the connection alive through proxies with idle timeouts. The endpoint
 // is mounted under the dashboardAuthed group so cookie-session auth already
 // applies.
-func DashboardEvents() gin.HandlerFunc {
+func DashboardEvents(sessions *middleware.SessionStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if sessions == nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "session store not initialised"})
+			return
+		}
+		token, err := c.Cookie(middleware.SessionCookieName)
+		if err != nil || token == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthenticated"})
+			return
+		}
+		if _, ok := sessions.Lookup(token); !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "session expired"})
+			return
+		}
+		// The session can be revoked or expire while the long-lived stream is
+		// open. Re-check it before each write so logout/password changes stop
+		// live request events instead of leaving the stream authorized forever.
+		stillAuthed := func() bool {
+			_, ok := sessions.Lookup(token)
+			return ok
+		}
+
 		c.Header("Content-Type", "text/event-stream")
 		c.Header("Cache-Control", "no-cache")
 		c.Header("Connection", "keep-alive")
@@ -105,12 +127,18 @@ func DashboardEvents() gin.HandlerFunc {
 			case <-c.Request.Context().Done():
 				return
 			case <-heartbeat.C:
+				if !stillAuthed() {
+					return
+				}
 				if _, err := c.Writer.WriteString(": ping\n\n"); err != nil {
 					return
 				}
 				flusher.Flush()
 			case payload, ok := <-events:
 				if !ok {
+					return
+				}
+				if !stillAuthed() {
 					return
 				}
 				if _, err := c.Writer.WriteString("event: " + payload.event + "\ndata: " + payload.data + "\n\n"); err != nil {

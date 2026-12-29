@@ -98,7 +98,7 @@ function parseBackupModules(raw: string): ReadonlySet<BackupModule> {
 }
 
 function parseBackupFrequency(raw: string): BackupFrequency {
-  return FREQUENCIES.includes(raw as BackupFrequency) ? (raw as BackupFrequency) : 'weekly'
+  return FREQUENCIES.includes(raw as BackupFrequency) ? (raw as BackupFrequency) : 'daily'
 }
 
 function formatDateTime(iso: string): string {
@@ -121,7 +121,7 @@ export function BackupSettingsPage() {
   const [selectedModules, setSelectedModules] = useState<ReadonlySet<BackupModule>>(
     () => new Set(DEFAULT_SELECTED_MODULES),
   )
-  const [frequency, setFrequency] = useState<BackupFrequency>('weekly')
+  const [frequency, setFrequency] = useState<BackupFrequency>('daily')
   const [path, setPath] = useState(DEFAULT_BACKUP_PATH)
   const [resolvedPath, setResolvedPath] = useState('')
   // 分页状态缓存（usePersistedState）：刷新保留，切走本页即清除。

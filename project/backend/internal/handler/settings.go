@@ -5,9 +5,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/hapiy/hapiy/internal/middleware"
 	"github.com/hapiy/hapiy/internal/model"
-	"github.com/gin-gonic/gin"
+	"github.com/hapiy/hapiy/internal/service"
 	"gorm.io/gorm"
 )
 
@@ -15,8 +16,8 @@ import (
 
 func ListSettings(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		settings := make([]model.Setting, 0)
-		if err := db.Order("key asc").Find(&settings).Error; err != nil {
+		settings, err := service.EffectiveSettings(db)
+		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}

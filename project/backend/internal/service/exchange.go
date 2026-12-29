@@ -25,22 +25,6 @@ const (
 	SettingExchangeUpdatedAt = "exchange_rate_updated_at"
 )
 
-var defaultSettingsBilling = map[string]string{
-	SettingBillingCurrency: "CNY",
-	SettingExchangeRate:    "7.2",
-	SettingExchangeAPIURL:  "https://open.er-api.com/v6/latest/USD",
-	SettingExchangeField:   "rates.CNY",
-	SettingExchangeAuto:    "true",
-}
-
-func init() {
-	for k, v := range defaultSettingsBilling {
-		if _, ok := defaultSettings[k]; !ok {
-			defaultSettings[k] = v
-		}
-	}
-}
-
 // GetBillingCurrency returns the global billing currency ("USD" or "CNY").
 func GetBillingCurrency(db *gorm.DB) string {
 	value, err := GetSetting(db, SettingBillingCurrency)
