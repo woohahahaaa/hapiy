@@ -87,7 +87,10 @@ const [error, setError] = useState<string | null>(null)
   // content pulled from summary". After the user clicks any "使用推荐值"
   // (row or header), bulk-apply, or directly edits the JSON, we set it.
   const [liveContent, setLiveContent] = useState<string | null>(null)
-  const [confirmingCancel, setConfirmingCancel] = useState(false)
+  // 未保存时待执行的动作：关闭弹窗或切换顶部分栏。弹窗点「叉」即清空（取消动作）。
+  const [pendingAction, setPendingAction] = useState<
+    { kind: 'close' } | { kind: 'switch'; target: 'normal' | 'managed' } | null
+  >(null)
   const [saving, setSaving] = useState(false)
 
   // rawContent is the true file content fetched alongside the summary so
@@ -150,6 +153,8 @@ const [error, setError] = useState<string | null>(null)
   // 第一组，别让中间/右侧停在「未选择」。每次加载只抢一次，用户手动折叠
   // 清空选择后不再抢回。
   const managedAutoSelectedRef = useRef(false)
+  // 每次打开/切换记录只决定一次默认分栏（没有普通供应商时跳托管供应商）。
+  const defaultPanelAppliedRef = useRef(false)
   const reloadSeq = useRef(0)
   const reload = () => {
     if (!record) return
@@ -206,7 +211,9 @@ const [error, setError] = useState<string | null>(null)
     setRawContent(null)
     setTemplateTally(new Map()); setTemplateApplied(0)
     setLiveContent(null)
-    setConfirmingCancel(false)
+    setPendingAction(null)
+    setActivePanel('normal')
+    defaultPanelAppliedRef.current = false
     setSavedOk(false)
     setSyncOk(false)
     // 预览差异是进入弹窗后手动点击才激活的临时状态；换记录/重开弹窗必须
@@ -278,6 +285,22 @@ const [error, setError] = useState<string | null>(null)
     () => workingFlatModels.filter((m) => !managedBlockNames.has(flatModelVendor(m.config))),
     [workingFlatModels, managedBlockNames],
   )
+
+  // 默认分栏：读取配置文件后（summary 与托管列表均已返回）若没有普通供应商，
+  // 直接跳到托管供应商。只决定一次，不覆盖用户之后的手动切换或保存后的刷新。
+  /* eslint-disable react-hooks/set-state-in-effect -- 数据到达后一次性决定默认分栏；
+     仅在 defaultPanelAppliedRef 为假时执行，不会反复触发渲染。 */
+  useEffect(() => {
+    if (!open || !summary || loading || managedLoading) return
+    if (defaultPanelAppliedRef.current) return
+    defaultPanelAppliedRef.current = true
+    if (normalProviders.length === 0) {
+      setActivePanel('managed')
+      setSelectedProviderId(null)
+      setSelectedModelId(null)
+    }
+  }, [open, summary, loading, managedLoading, normalProviders])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Re-select the first provider/model whenever the working provider set
   // changes (deletions/renames staged in liveContent reflect here). The
@@ -557,6 +580,8 @@ for (const p of summary?.providers ?? []) {
     [templateTally, templateApplied, liveDiffCount],
   )
   const hasPendingPreview = liveContent !== null && pendingChangeCount > 0
+  // 只要还有未写盘的编辑副本，关闭或切换分栏都需要先询问是否保存。
+  const hasUnsavedChanges = liveContent !== null
 
   // 新一轮编辑（liveContent 从 null 变非 null）→ 「保存成功」恢复为「保存」。
   const prevLiveContentRef = useRef<unknown>(null)
@@ -566,8 +591,8 @@ for (const p of summary?.providers ?? []) {
     if (liveContent !== null) setSavedOk(false)
   }, [liveContent])
 
-  const handleSavePending = async () => {
-    if (!record || liveContent === null) return
+  const savePendingContent = async (): Promise<boolean> => {
+    if (!record || liveContent === null) return false
     setSaving(true)
     try {
       // 每次保存都把 JSON 重新格式化（2 空格缩进），避免编辑/合并后出现
@@ -584,11 +609,17 @@ for (const p of summary?.providers ?? []) {
       setTemplateTally(new Map()); setTemplateApplied(0)
       setSavedOk(true)
       reload()
+      return true
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('errors.saveFailed'))
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleSavePending = async () => {
+    await savePendingContent()
   }
 
   // 预览差异下的「应用差异」：把 diffApplyContent（新版全文）直接保存上盘。
@@ -615,14 +646,13 @@ for (const p of summary?.providers ?? []) {
   const handleCancelPending = () => {
     setLiveContent(null)
     setTemplateTally(new Map()); setTemplateApplied(0)
-    setConfirmingCancel(false)
   }
 
   // 所有关闭路径（右上角 X、取消/关闭按钮、ESC、遮罩点击）统一走这里：
-  // 有未保存差异时先弹二次确认，否则直接关闭。
+  // 有未保存差异时先弹「未保存，是否保存」，否则直接关闭。
   const tryClose = () => {
-    if (hasPendingPreview) {
-      setConfirmingCancel(true)
+    if (hasUnsavedChanges) {
+      setPendingAction({ kind: 'close' })
       return
     }
     onOpenChange(false)
@@ -698,8 +728,8 @@ for (const p of summary?.providers ?? []) {
     setSelectedManaged({ mid, endpoint })
   }
 
-  // 切换顶部分栏：非托管与托管互斥，切过去时自动选中该面板第一项。
-  const switchPanel = (target: 'normal' | 'managed') => {
+  // 实际切换顶部分栏：非托管与托管互斥，切过去时自动选中该面板第一项。
+  const applySwitchPanel = (target: 'normal' | 'managed') => {
     if (target === activePanel) return
     setActivePanel(target)
     setSavedOk(false)
@@ -720,6 +750,35 @@ for (const p of summary?.providers ?? []) {
         setSelectedModelId(first.models[0]?.id ?? null)
       }
     }
+  }
+
+  // 切换顶部分栏：普通供应商有未保存修改时先弹「未保存，是否保存」。
+  const switchPanel = (target: 'normal' | 'managed') => {
+    if (target === activePanel) return
+    if (hasUnsavedChanges) {
+      setPendingAction({ kind: 'switch', target })
+      return
+    }
+    applySwitchPanel(target)
+  }
+
+  const executePendingAction = (
+    action: { kind: 'close' } | { kind: 'switch'; target: 'normal' | 'managed' },
+  ) => {
+    if (action.kind === 'close') {
+      onOpenChange(false)
+      return
+    }
+    applySwitchPanel(action.target)
+  }
+
+  // 未保存弹窗点「保存」：保存成功后继续原来的关闭/切换动作。
+  const handleConfirmSave = async () => {
+    const action = pendingAction
+    const ok = await savePendingContent()
+    if (!ok || !action) return
+    setPendingAction(null)
+    executePendingAction(action)
   }
 
   // 托管数据晚到时补一次自动选中（见 managedAutoSelectedRef 的说明）。
@@ -1560,13 +1619,16 @@ for (const p of summary?.providers ?? []) {
         />
 
         <ConfirmDiscardDialog
-          open={confirmingCancel}
+          open={pendingAction !== null}
           saving={saving}
-          onCancel={() => setConfirmingCancel(false)}
+          onCancel={() => setPendingAction(null)}
           onDiscard={() => {
+            const action = pendingAction
             handleCancelPending()
-            onOpenChange(false)
+            setPendingAction(null)
+            if (action) executePendingAction(action)
           }}
+          onSave={() => void handleConfirmSave()}
         />
 
         <ConfirmSyncManagedDialog
@@ -2968,19 +3030,21 @@ function PreviewBanner({ applied }: { applied: number }) {
   )
 }
 
-// ConfirmDiscardDialog pops when the user tries to close the dialog
-// while preview changes are still pending. It forces the user to pick
-// either to discard the preview or save it before the dialog closes.
+// ConfirmDiscardDialog pops when the user tries to close the dialog or switch
+// away from the normal-provider panel while edits are still pending.
+// 保存：保存后继续原动作；不保存：丢弃后继续原动作；点叉：取消原动作。
 function ConfirmDiscardDialog({
   open,
   saving,
   onCancel,
   onDiscard,
+  onSave,
 }: {
   open: boolean
   saving: boolean
   onCancel: () => void
   onDiscard: () => void
+  onSave: () => void
 }) {
   const { t } = useTranslation('agentConfig')
   return (
@@ -2992,11 +3056,11 @@ function ConfirmDiscardDialog({
         </DialogHeader>
         <DialogScrollBody footer={
           <>
-            <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
-              {t('discard.continueEditing')}
+            <Button variant="outline" size="sm" onClick={onDiscard} disabled={saving}>
+              {t('discard.discard')}
             </Button>
-            <Button variant="destructive" size="sm" onClick={onDiscard} disabled={saving}>
-              {t('discard.confirmExit')}
+            <Button variant="default" size="sm" onClick={onSave} disabled={saving}>
+              {saving ? <AppIcon name="progress_activity" size={12} className="animate-spin" /> : t('discard.save')}
             </Button>
           </>
         } />

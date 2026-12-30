@@ -239,10 +239,10 @@
     "hint": "The rename is part of the preview and is only written to the config file after clicking “Save” in the top-right corner."
   },
   "discard": {
-    "title": "Exit editing?",
-    "description": "Your edits will not be saved if you exit. Confirm exit?",
-    "continueEditing": "Keep editing",
-    "confirmExit": "Confirm exit"
+    "title": "Unsaved changes — save?",
+    "description": "There are unsaved changes; they are written to the config file only after saving.",
+    "save": "Save",
+    "discard": "Don't save"
   },
   "syncManaged": {
     "title": "Sync to config file",
