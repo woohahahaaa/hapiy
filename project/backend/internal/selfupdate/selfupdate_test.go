@@ -3,9 +3,12 @@ package selfupdate
 import (
 	"archive/tar"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -124,5 +127,33 @@ func TestCheckerPhaseTransitions(t *testing.T) {
 	status := c.Status()
 	if status.Upgrading || status.Phase != "" || status.UpgradeError == "" {
 		t.Fatalf("after failure: %+v, want upgrading=false, phase empty, error set", status)
+	}
+}
+
+func TestUpgradeErrorKind(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	if _, err := fetch(context.Background(), url); err == nil || !IsNetworkError(err) {
+		t.Fatalf("fetch to closed server: err=%v, want NetworkError", err)
+	}
+
+	c := NewChecker("1.0.0")
+	if !c.BeginUpgrade() {
+		t.Fatal("BeginUpgrade returned false")
+	}
+	c.EndUpgrade(&NetworkError{Err: errors.New("connection reset")})
+	if got := c.Status().UpgradeErrorKind; got != ErrorKindNetwork {
+		t.Fatalf("network failure kind = %q, want %q", got, ErrorKindNetwork)
+	}
+	if !c.BeginUpgrade() {
+		t.Fatal("BeginUpgrade after failure returned false")
+	}
+	if got := c.Status().UpgradeErrorKind; got != "" {
+		t.Fatalf("kind after retry start = %q, want empty", got)
+	}
+	c.EndUpgrade(errors.New("checksum mismatch"))
+	if got := c.Status().UpgradeErrorKind; got != ErrorKindOther {
+		t.Fatalf("other failure kind = %q, want %q", got, ErrorKindOther)
 	}
 }

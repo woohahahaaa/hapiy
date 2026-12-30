@@ -52,6 +52,8 @@ export function VersionDialog({
   const showNotice = (text: string, kind: 'ok' | 'error') => {
     setNotice({ text, kind })
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current)
+    noticeTimer.current = null
+    if (kind === 'error') return // errors stay until the next check/upgrade
     noticeTimer.current = window.setTimeout(() => {
       setNotice(null)
       noticeTimer.current = null
@@ -150,7 +152,11 @@ export function VersionDialog({
           }
         } else if (snap.upgradeError) {
           setUpgrading(false)
-          showNotice(t('update.upgradeFailed', { message: snap.upgradeError }), 'error')
+          const message =
+            snap.upgradeErrorKind === 'network'
+              ? t('update.upgradeNetworkFailed')
+              : t('update.upgradeFailed', { message: snap.upgradeError })
+          showNotice(message, 'error')
           return
         } else if (sawUpgrading) {
           // Files were swapped; the process is about to exit. Wait for the
@@ -284,7 +290,7 @@ export function VersionDialog({
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t('update.upgradeConfirm', { from: current, to: status?.latest ?? '' })}
           </p>
-          <DialogFooter showCloseButton={false}>
+          <DialogFooter showCloseButton={false} className="px-0">
             <Button variant="outline" size="sm" onClick={() => setConfirmOpen(false)}>
               {t('action.cancel')}
             </Button>

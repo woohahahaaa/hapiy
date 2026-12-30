@@ -1,4 +1,5 @@
 import { i18n } from '@/i18n/i18n'
+import { notifyUnauthorized } from './dashboard-api'
 
 export type ModelsDevModel = {
   readonly id: string
@@ -69,7 +70,10 @@ export async function loadModelsDevModels(): Promise<readonly ModelsDevModel[]> 
   if (!loadPromise) {
     loadPromise = fetch(API_URL)
       .then(async (response) => {
-        if (!response.ok) throw new Error(i18n.t('lib:modelsDev.requestFailed', { status: response.status }))
+        if (!response.ok) {
+          notifyUnauthorized(response.status)
+          throw new Error(i18n.t('lib:modelsDev.requestFailed', { status: response.status }))
+        }
         let body: unknown
         try {
           body = (await response.json()) as unknown

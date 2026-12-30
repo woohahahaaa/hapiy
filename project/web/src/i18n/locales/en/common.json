@@ -116,6 +116,7 @@
     "restarting": "Restarting the backend; the page reloads automatically…",
     "checkFailed": "Update check failed: network unreachable",
     "upgradeFailed": "Upgrade failed: {{message}}",
+    "upgradeNetworkFailed": "Upgrade failed: network problem — cannot reach the update server. Check your network or proxy and retry",
     "notExecuted": "Upgrade did not run, please retry",
     "notRestarted": "Files were installed but the backend did not restart: refresh the page, or run hapiy up in a terminal",
     "timeout": "Upgrade timed out: retry later, or run hapiy upgrade in a terminal",

@@ -49,6 +49,24 @@ const (
 // 无进展看门狗负责。
 var httpClient = &http.Client{}
 
+// NetworkError marks a failure to reach or read from the update server, so
+// callers (and the version dialog) can tell connectivity trouble apart from
+// checksum, disk or permission errors. Transport errors and timeouts surface
+// as *url.Error / context errors from net/http; they are classified here at
+// the source so no string matching is needed downstream.
+type NetworkError struct {
+	Err error
+}
+
+func (e *NetworkError) Error() string { return e.Err.Error() }
+func (e *NetworkError) Unwrap() error { return e.Err }
+
+// IsNetworkError reports whether err came from reaching the update server.
+func IsNetworkError(err error) bool {
+	var ne *NetworkError
+	return errors.As(err, &ne)
+}
+
 // AssetName 返回当前平台对应的发布资产名；不支持自动升级的平台返回 false。
 func AssetName() (string, bool) {
 	switch runtime.GOOS {
@@ -222,6 +240,11 @@ const (
 	PhaseDownloading = "downloading"
 	PhaseInstalling  = "installing"
 	PhaseRestarting  = "restarting"
+
+	// UpgradeErrorKind values: the UI shows a localized "network problem"
+	// message for network failures instead of the raw transport error.
+	ErrorKindNetwork = "network"
+	ErrorKindOther   = "other"
 )
 
 // Status 是给 /api/update 的状态快照。Error 记录版本检查的失败原因，
@@ -229,17 +252,18 @@ const (
 // DownloadDone/Total 是升级下载的实时进度（total 0 表示未知），Phase 是
 // 当前所处的阶段（空字符串表示没有升级在跑）。
 type Status struct {
-	Current       string `json:"current"`
-	Latest        string `json:"latest"`
-	Available     bool   `json:"available"`
-	Checking      bool   `json:"checking"`
-	Upgrading     bool   `json:"upgrading"`
-	Phase         string `json:"phase"`
-	CheckedAtMs   int64  `json:"checkedAtMs"`
-	Error         string `json:"error"`
-	UpgradeError  string `json:"upgradeError"`
-	DownloadDone  int64  `json:"downloadDone"`
-	DownloadTotal int64  `json:"downloadTotal"`
+	Current          string `json:"current"`
+	Latest           string `json:"latest"`
+	Available        bool   `json:"available"`
+	Checking         bool   `json:"checking"`
+	Upgrading        bool   `json:"upgrading"`
+	Phase            string `json:"phase"`
+	CheckedAtMs      int64  `json:"checkedAtMs"`
+	Error            string `json:"error"`
+	UpgradeError     string `json:"upgradeError"`
+	UpgradeErrorKind string `json:"upgradeErrorKind"`
+	DownloadDone     int64  `json:"downloadDone"`
+	DownloadTotal    int64  `json:"downloadTotal"`
 }
 
 // Checker 周期性地把当前版本和线上最新版本做对比，结果缓存在内存里。
@@ -335,6 +359,7 @@ func (c *Checker) BeginUpgrade() bool {
 	}
 	c.status.Upgrading = true
 	c.status.UpgradeError = ""
+	c.status.UpgradeErrorKind = ""
 	c.status.Phase = PhaseDownloading
 	c.status.DownloadDone = 0
 	c.status.DownloadTotal = 0
@@ -370,6 +395,11 @@ func (c *Checker) EndUpgrade(err error) {
 	c.status.Upgrading = false
 	if err != nil {
 		c.status.UpgradeError = err.Error()
+		if IsNetworkError(err) {
+			c.status.UpgradeErrorKind = ErrorKindNetwork
+		} else {
+			c.status.UpgradeErrorKind = ErrorKindOther
+		}
 		c.status.Phase = ""
 	}
 }
@@ -387,13 +417,21 @@ func fetch(ctx context.Context, url string) ([]byte, error) {
 	req.Header.Set("User-Agent", "hapiy-selfupdate")
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, &NetworkError{Err: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		err := fmt.Errorf("GET %s: %s", url, resp.Status)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+			return nil, &NetworkError{Err: err}
+		}
+		return nil, err
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxManifestBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxManifestBytes))
+	if err != nil {
+		return nil, &NetworkError{Err: err}
+	}
+	return body, nil
 }
 
 func download(ctx context.Context, url, dest string, progress ProgressFunc) error {
@@ -406,11 +444,15 @@ func download(ctx context.Context, url, dest string, progress ProgressFunc) erro
 	req.Header.Set("User-Agent", "hapiy-selfupdate")
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return err
+		return &NetworkError{Err: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s", url, resp.Status)
+		err := fmt.Errorf("GET %s: %s", url, resp.Status)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+			return &NetworkError{Err: err}
+		}
+		return err
 	}
 	total := resp.ContentLength
 	if total < 0 {
@@ -449,9 +491,13 @@ func download(ctx context.Context, url, dest string, progress ProgressFunc) erro
 	written, err := io.Copy(f, io.LimitReader(progressReader{r: resp.Body, onRead: onRead}, maxDownloadBytes+1))
 	if err != nil {
 		if stalled.Load() {
-			return fmt.Errorf("selfupdate: 下载中断：连续 %s 没有收到任何数据（网络假死或已断开）", downloadStallTimeout)
+			return &NetworkError{Err: fmt.Errorf("selfupdate: 下载中断：连续 %s 没有收到任何数据（网络假死或已断开）", downloadStallTimeout)}
 		}
-		return err
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return err
+		}
+		return &NetworkError{Err: err}
 	}
 	if written > maxDownloadBytes {
 		return fmt.Errorf("selfupdate: download exceeds %d bytes", int64(maxDownloadBytes))

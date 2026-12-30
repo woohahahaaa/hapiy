@@ -37,7 +37,7 @@ export const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$
 // and sends the user to /login instead of leaving a stale page polling forever.
 export const UNAUTHORIZED_EVENT = 'hapiy:unauthorized'
 
-function notifyUnauthorized(status: number): void {
+export function notifyUnauthorized(status: number): void {
   if (status !== 401 || typeof window === 'undefined') return
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
 }
@@ -2145,9 +2145,9 @@ async function request(path: string, init?: RequestInit, timeoutMs?: number): Pr
   }
 
   const text = await response.text()
+  if (!response.ok) notifyUnauthorized(response.status)
   const body = text === '' ? null : parseJson(text, tField('responseBody'))
   if (!response.ok) {
-    notifyUnauthorized(response.status)
     const currentRevision = isRecord(body) && typeof body.current_revision === 'number'
       ? body.current_revision
       : null
@@ -2172,9 +2172,9 @@ async function requestFull(path: string, init?: RequestInit, timeoutMs?: number)
     throw describeFetchFailure(error)
   }
 
+  if (!response.ok) notifyUnauthorized(response.status)
   const body = await parseResponseBody(response)
   if (!response.ok) {
-    notifyUnauthorized(response.status)
     const currentRevision = isRecord(body) && typeof body.current_revision === 'number'
       ? body.current_revision
       : null
@@ -2205,9 +2205,9 @@ async function requestRaw(path: string, init?: RequestInit): Promise<unknown> {
     throw describeFetchFailure(error)
   }
 
+  if (!response.ok) notifyUnauthorized(response.status)
   const body = await parseResponseBody(response)
   if (!response.ok) {
-    notifyUnauthorized(response.status)
     const message = isRecord(body) && typeof body.error === 'string' ? body.error : i18n.t('api:httpError', { status: response.status })
     throw new DashboardApiError(message, response.status)
   }
@@ -2881,6 +2881,10 @@ export type UpdateStatus = {
   readonly checkedAtMs: number
   readonly error: string
   readonly upgradeError: string
+  // upgradeErrorKind is 'network' when the upgrade failed to reach the update
+  // server (connect/TLS/timeout/reset), 'other' for install/checksum failures,
+  // and '' when there is no error. Missing on older backends.
+  readonly upgradeErrorKind: string
   readonly downloadDone: number
   readonly downloadTotal: number
 }
@@ -2902,6 +2906,7 @@ function parseUpdateStatus(value: unknown): UpdateStatus {
     checkedAtMs: num('checkedAtMs'),
     error: str('error'),
     upgradeError: str('upgradeError'),
+    upgradeErrorKind: str('upgradeErrorKind'),
     downloadDone: num('downloadDone'),
     downloadTotal: num('downloadTotal'),
   }

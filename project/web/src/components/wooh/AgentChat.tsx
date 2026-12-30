@@ -81,8 +81,12 @@ function openChatActionStream(
     onStep?.(parsed.step)
   })
   // EventSource reconnects forever on a failing endpoint; the final response
-  // remains the fallback, so stop retrying.
-  source.onerror = () => source.close()
+  // remains the fallback, so stop retrying. EventSource hides the HTTP status,
+  // so probe the session: a 401 then reaches AuthGate via notifyUnauthorized.
+  source.onerror = () => {
+    source.close()
+    void dashboardApi.currentUser().catch(() => {})
+  }
   return source
 }
 
